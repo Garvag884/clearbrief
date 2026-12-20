@@ -2,13 +2,37 @@
 import { useMemo, useState } from "react";
 import { buildBrief, buildChecklist, buildQuestions, type ChecklistRow } from "@/lib/outputs";
 import { SAMPLE_TEXT } from "@/lib/demo";
-import { MAX_INPUT_CHARS, type Analysis, type ProjectTypeT, type ReviewItem } from "@/lib/schema";
+import { MAX_INPUT_CHARS, type Analysis, type Priority, type ProjectTypeT, type ReviewItem } from "@/lib/schema";
 
-const BADGE = {
-  confirmed: "bg-green-100 text-green-900 border-green-300",
-  unclear: "bg-amber-100 text-amber-900 border-amber-300",
-  missing: "bg-red-100 text-red-900 border-red-300",
+const STATUS_STYLE = {
+  confirmed: {
+    pill: "bg-[#C9F269] text-[#0A0A0A]",
+    dot: "bg-[#C9F269]",
+    ring: "border-[#C9F269]/30",
+    mark: "bg-[#C9F269] text-[#0A0A0A] px-1 py-0.5 rounded font-medium",
+    label: "Confirmed",
+  },
+  unclear: {
+    pill: "bg-[#E89D4A] text-[#0A0A0A]",
+    dot: "bg-[#E89D4A]",
+    ring: "border-[#E89D4A]/30",
+    mark: "bg-[#E89D4A] text-[#0A0A0A] px-1 py-0.5 rounded font-medium",
+    label: "Unclear",
+  },
+  missing: {
+    pill: "bg-[#F5F5F5] text-[#0A0A0A]",
+    dot: "bg-[#F5F5F5]",
+    ring: "border-white/15",
+    mark: "",
+    label: "Missing",
+  },
 } as const;
+
+const PRIORITY_STYLE: Record<Priority, string> = {
+  Blocking: "bg-[#FF6B6B]/20 text-[#FF8C8C] border border-[#FF6B6B]/40",
+  Important: "bg-[#E89D4A]/20 text-[#F4B870] border border-[#E89D4A]/40",
+  Conditional: "bg-white/10 text-neutral-300 border border-white/15",
+};
 
 function Highlighted({ text, items }: { text: string; items: ReviewItem[] }) {
   const spans = items
@@ -20,14 +44,37 @@ function Highlighted({ text, items }: { text: string; items: ReviewItem[] }) {
     if (s.start! < pos) return;
     out.push(text.slice(pos, s.start!));
     out.push(
-      <mark key={s.id} className={`rounded px-0.5 ${s.status === "confirmed" ? "bg-green-200" : "bg-amber-200"}`}>
+      <mark key={s.id} className={STATUS_STYLE[s.status].mark}>
         {text.slice(s.start!, s.end!)}
       </mark>,
     );
     pos = s.end!;
   });
   out.push(text.slice(pos));
-  return <p className="whitespace-pre-wrap rounded border bg-white p-3 text-sm leading-relaxed">{out}</p>;
+  return (
+    <p className="whitespace-pre-wrap rounded-2xl border border-white/10 bg-[#121212] p-4 text-sm leading-relaxed text-neutral-200">
+      {out}
+    </p>
+  );
+}
+
+function CoverageDots({ confirmed, unclear, missing }: { confirmed: number; unclear: number; missing: number }) {
+  const total = Math.max(confirmed + unclear + missing, 1);
+  const cells = 24;
+  const cCount = Math.round((confirmed / total) * cells);
+  const uCount = Math.round((unclear / total) * cells);
+  const dots = Array.from({ length: cells }, (_, idx) => {
+    if (idx < cCount) return "bg-[#C9F269]";
+    if (idx < cCount + uCount) return "bg-[#E89D4A]";
+    return "bg-white/25";
+  });
+  return (
+    <div className="grid grid-cols-12 gap-1.5 pt-2" aria-hidden="true">
+      {dots.map((cls, i) => (
+        <span key={i} className={`h-2 w-2 rounded-full ${cls}`} />
+      ))}
+    </div>
+  );
 }
 
 export default function ReviewApp() {
@@ -89,9 +136,16 @@ export default function ReviewApp() {
     setRows(buildChecklist(items, projectType));
     setRowsDirty(false);
   };
-  const demote = (id: string) => update(items.map((i) => (i.id === id ? { ...i, status: "unclear", note: "Moved to Unclear by reviewer." } : i)));
+  const demote = (id: string) =>
+    update(items.map((i) => (i.id === id ? { ...i, status: "unclear", note: "Moved to Unclear by reviewer." } : i)));
   const promote = (id: string) =>
-    update(items.map((i) => (i.id === id && i.quote && i.flags.length === 0 ? { ...i, status: "confirmed", note: "Confirmed by reviewer; quote verified." } : i)));
+    update(
+      items.map((i) =>
+        i.id === id && i.quote && i.flags.length === 0
+          ? { ...i, status: "confirmed", note: "Confirmed by reviewer; quote verified." }
+          : i,
+      ),
+    );
   const remove = (id: string) => update(items.filter((i) => i.id !== id));
 
   async function copy(label: string, value: string) {
@@ -112,136 +166,542 @@ export default function ReviewApp() {
     setError(null);
   }
 
-  const groups = (["confirmed", "unclear", "missing"] as const).map((s) => ({ s, list: items.filter((i) => i.status === s) }));
+  const confirmedList = items.filter((i) => i.status === "confirmed");
+  const unclearList = items.filter((i) => i.status === "unclear");
+  const missingList = items.filter((i) => i.status === "missing");
+  const blockingCount = missingList.filter((i) => i.priority === "Blocking").length;
+  const totalItems = items.length;
+  const confirmedPct = totalItems ? Math.round((confirmedList.length / totalItems) * 100) : 0;
+  const unclearPct = totalItems ? Math.round((unclearList.length / totalItems) * 100) : 0;
+
+  const groups = (
+    [
+      { s: "confirmed", list: confirmedList },
+      { s: "unclear", list: unclearList },
+      { s: "missing", list: missingList },
+    ] as const
+  );
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-8">
-      <header>
-        <h1 className="text-2xl font-bold">ClearBrief</h1>
-        <p className="text-sm text-slate-600">Paste one client request. Every Confirmed item is backed by an exact quote.</p>
-        <p className="mt-1 rounded border border-slate-200 bg-white p-2 text-xs text-slate-600">
-          Your text is sent to an AI provider (Google Gemini API) for extraction and is not stored by this app. Avoid pasting confidential data.
-        </p>
-      </header>
+    <div className="min-h-screen bg-[#0A0A0A] text-[#F5F5F5]">
+      <div className="mx-auto max-w-[1380px] px-4 py-5 sm:px-6 lg:px-8">
+        {/* Top pill navbar */}
+        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <a
+              href="#input"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#F5F5F5] text-base font-black tracking-tight text-[#0A0A0A]"
+              aria-label="ClearBrief home"
+            >
+              CB
+            </a>
+            <nav className="flex flex-wrap items-center gap-2" aria-label="Workspace sections">
+              <a
+                href="#input"
+                className="flex items-center gap-2 rounded-full border border-white/10 bg-[#181818] px-4 py-2 text-xs font-medium text-neutral-100 transition hover:border-white/25 hover:bg-[#222222]"
+              >
+                <span className="h-2 w-2 rounded-full bg-[#C9F269]" />
+                Review
+              </a>
+              <a
+                href="#triage"
+                className="flex items-center gap-2 rounded-full border border-white/10 bg-[#181818] px-4 py-2 text-xs font-medium text-neutral-300 transition hover:border-white/25 hover:bg-[#222222] hover:text-white"
+              >
+                Evidence
+              </a>
+              <a
+                href="#workspace"
+                className="flex items-center gap-2 rounded-full border border-white/10 bg-[#181818] px-4 py-2 text-xs font-medium text-neutral-300 transition hover:border-white/25 hover:bg-[#222222] hover:text-white"
+              >
+                Brief &amp; Checklist
+              </a>
+              <a
+                href="#questions"
+                className="flex items-center gap-2 rounded-full border border-white/10 bg-[#181818] px-4 py-2 text-xs font-medium text-neutral-300 transition hover:border-white/25 hover:bg-[#222222] hover:text-white"
+              >
+                Questions
+              </a>
+            </nav>
+          </div>
 
-      <section className="space-y-2">
-        <label htmlFor="req" className="text-sm font-medium">Client request</label>
-        <textarea
-          id="req"
-          value={text}
-          maxLength={MAX_INPUT_CHARS}
-          onChange={(e) => setText(e.target.value)}
-          rows={6}
-          className="w-full rounded border p-3 text-sm"
-          placeholder="Paste the client's message here…"
-        />
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <select value={projectType} onChange={(e) => setProjectType(e.target.value as ProjectTypeT)} className="rounded border p-2" aria-label="Project type">
-            <option value="website">Website project</option>
-            <option value="general">General project</option>
-          </select>
-          <button disabled={loading || text.trim().length < 3} onClick={() => run(false)} className="rounded bg-slate-900 px-4 py-2 text-white disabled:opacity-40">
-            {loading ? "Analysing…" : "Analyse"}
-          </button>
-          <button
-            disabled={loading}
-            onClick={() => {
-              setText(SAMPLE_TEXT);
-              run(true, SAMPLE_TEXT);
-            }}
-            className="rounded border px-4 py-2"
-          >
-            Try sample
-          </button>
-          {result && <button onClick={reset} className="rounded border px-4 py-2">Clear</button>}
-          <span className="ml-auto text-xs text-slate-500">{text.length}/{MAX_INPUT_CHARS}</span>
-        </div>
-        {error && <p role="alert" className="rounded border border-red-300 bg-red-50 p-2 text-sm text-red-900">{error}</p>}
-      </section>
+          <div className="flex items-center gap-3">
+            <div className="hidden text-right sm:block">
+              <p className="text-xs font-semibold text-neutral-100">Stateless · No login</p>
+              <p className="text-[11px] text-neutral-400">Sent to Google Gemini API</p>
+            </div>
+            <span
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-[#181818] text-xs font-bold text-[#C9F269]"
+              title="Team FAQ · ClearBrief"
+            >
+              FAQ
+            </span>
+          </div>
+        </header>
 
-      {!result && !loading && !error && <p className="text-sm text-slate-500">Nothing analysed yet. Paste a request or try the sample.</p>}
-      {loading && <p className="text-sm text-slate-600" aria-live="polite">Extracting and verifying quotes…</p>}
+        <div className="flex gap-5">
+          {/* Slim left icon rail (desktop) */}
+          <aside className="hidden w-12 shrink-0 flex-col items-center justify-between py-2 md:flex" aria-label="Quick navigation">
+            <div className="flex flex-col gap-3">
+              <a
+                href="#input"
+                title="Request input"
+                className="flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-[#181818] text-neutral-300 transition hover:border-[#C9F269]/50 hover:text-[#C9F269]"
+              >
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                </svg>
+              </a>
+              <a
+                href="#triage"
+                title="Confirmed, Unclear & Missing"
+                className="flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-[#181818] text-neutral-300 transition hover:border-[#C9F269]/50 hover:text-[#C9F269]"
+              >
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h10" />
+                </svg>
+              </a>
+              <a
+                href="#workspace"
+                title="Draft brief & checklist"
+                className="flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-[#181818] text-neutral-300 transition hover:border-[#C9F269]/50 hover:text-[#C9F269]"
+              >
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+                </svg>
+              </a>
+              <a
+                href="#questions"
+                title="Questions for client"
+                className="flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-[#181818] text-neutral-300 transition hover:border-[#C9F269]/50 hover:text-[#C9F269]"
+              >
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+                </svg>
+              </a>
+            </div>
+            <button
+              type="button"
+              onClick={reset}
+              title="New blank review"
+              className="mt-8 flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-[#181818] text-xl font-light text-neutral-200 transition hover:border-[#C9F269]/50 hover:text-[#C9F269]"
+            >
+              +
+            </button>
+          </aside>
 
-      {result && (
-        <>
-          {result.demo && <p className="rounded border border-blue-300 bg-blue-50 p-2 text-sm text-blue-900">Demo (canned extraction): the quotes below still pass through the real verifier.</p>}
-          <section className="space-y-2">
-            <h2 className="font-semibold">Original request (quoted evidence highlighted)</h2>
-            <Highlighted text={analysedText} items={items} />
-            {result.rejected > 0 && <p className="text-xs text-slate-500">{result.rejected} AI suggestion(s) discarded because their quote was not found in the text.</p>}
-          </section>
+          {/* Main bento workspace */}
+          <main className="min-w-0 flex-1 space-y-6">
+            {/* Hero header + pill filter bar */}
+            <section id="input" className="scroll-mt-6 space-y-5">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <h1 className="font-display text-4xl font-extrabold uppercase tracking-wide text-white sm:text-5xl">
+                    ClearBrief
+                  </h1>
+                  <p className="mt-1 text-sm text-neutral-400">
+                    Paste one client request. Every <span className="text-[#C9F269]">Confirmed</span> item is backed by an exact quote.
+                  </p>
+                </div>
 
-          <section className="grid gap-4 md:grid-cols-3">
-            {groups.map(({ s, list }) => (
-              <div key={s} className="space-y-2">
-                <h2 className={`rounded border px-2 py-1 text-sm font-semibold capitalize ${BADGE[s]}`}>{s} ({list.length})</h2>
-                {list.length === 0 && <p className="text-xs text-slate-500">None.</p>}
-                {list.map((i) => (
-                  <article key={i.id} className="space-y-1 rounded border bg-white p-2 text-sm">
-                    <p className="font-medium">{i.label}{i.priority && <span className={`ml-2 rounded border px-1 text-xs ${BADGE.missing}`}>{i.priority}</span>}</p>
-                    {i.quote && <blockquote className="border-l-2 pl-2 text-slate-700">“{i.quote}”</blockquote>}
-                    <p className="text-xs text-slate-500">{i.note}</p>
-                    {i.status !== "missing" && (
-                      <div className="flex gap-2 text-xs">
-                        {i.status === "confirmed" ? (
-                          <button className="underline" onClick={() => demote(i.id)}>Mark unclear</button>
-                        ) : i.flags.length === 0 ? (
-                          <button className="underline" onClick={() => promote(i.id)}>Mark confirmed</button>
-                        ) : (
-                          <span className="text-slate-400">Hedged wording: cannot confirm</span>
-                        )}
-                        <button className="underline" onClick={() => remove(i.id)}>Remove</button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="sr-only" htmlFor="project-type">Project type</label>
+                  <select
+                    id="project-type"
+                    value={projectType}
+                    onChange={(e) => setProjectType(e.target.value as ProjectTypeT)}
+                    className="rounded-full border border-white/15 bg-[#181818] px-4 py-2 text-xs font-medium text-neutral-100 outline-none transition hover:border-white/30 focus:border-[#C9F269]"
+                  >
+                    <option value="website">Type: Website project</option>
+                    <option value="general">Type: General project</option>
+                  </select>
+                  <span className="rounded-full border border-white/10 bg-[#181818] px-4 py-2 text-xs text-neutral-400">
+                    {text.length}/{MAX_INPUT_CHARS}
+                  </span>
+                </div>
+              </div>
+
+              {/* Input card */}
+              <div className="rounded-[24px] border border-white/10 bg-[#181818] p-5 sm:p-6">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="req" className="font-display text-lg font-bold uppercase tracking-wide text-neutral-200">
+                    Client Request
+                  </label>
+                  <span className="text-[11px] text-neutral-400">
+                    Nothing is stored by this app. Avoid pasting confidential data.
+                  </span>
+                </div>
+                <textarea
+                  id="req"
+                  value={text}
+                  maxLength={MAX_INPUT_CHARS}
+                  onChange={(e) => setText(e.target.value)}
+                  rows={5}
+                  className="w-full resize-y rounded-2xl border border-white/10 bg-[#111111] p-4 text-sm leading-relaxed text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-[#C9F269]/70"
+                  placeholder="Paste the client's vague message here (email, WhatsApp, or DM)…"
+                />
+                <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                  <button
+                    disabled={loading || text.trim().length < 3}
+                    onClick={() => run(false)}
+                    className="rounded-full bg-[#C9F269] px-6 py-2.5 text-sm font-semibold text-[#0A0A0A] transition hover:bg-[#d8fa88] disabled:opacity-40"
+                  >
+                    {loading ? "Analysing…" : "Analyse request"}
+                  </button>
+                  <button
+                    disabled={loading}
+                    onClick={() => {
+                      setText(SAMPLE_TEXT);
+                      run(true, SAMPLE_TEXT);
+                    }}
+                    className="rounded-full border border-white/15 bg-[#222222] px-5 py-2.5 text-sm font-medium text-neutral-100 transition hover:border-white/30 hover:bg-[#2a2a2a] disabled:opacity-40"
+                  >
+                    Try sample
+                  </button>
+                  {result && (
+                    <button
+                      onClick={reset}
+                      className="rounded-full border border-white/10 bg-transparent px-4 py-2.5 text-sm text-neutral-400 transition hover:border-white/25 hover:text-white"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                {error && (
+                  <p role="alert" className="mt-3 rounded-2xl border border-[#FF6B6B]/40 bg-[#FF6B6B]/10 px-4 py-2.5 text-sm text-[#FF9E9E]">
+                    {error}
+                  </p>
+                )}
+              </div>
+            </section>
+
+            {/* Empty & loading states */}
+            {!result && !loading && !error && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] border border-dashed border-white/15 bg-[#121212] px-6 py-5 text-sm text-neutral-400">
+                <span>Nothing analysed yet. Paste a client request above or click <strong className="text-neutral-200">Try sample</strong> to inspect the full workflow.</span>
+                <div className="flex items-center gap-4 text-xs">
+                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#C9F269]" />Confirmed</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#E89D4A]" />Unclear</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#F5F5F5]" />Missing</span>
+                </div>
+              </div>
+            )}
+            {loading && (
+              <div className="rounded-[24px] border border-white/10 bg-[#181818] px-6 py-5 text-sm text-[#C9F269]" aria-live="polite">
+                Extracting requirements and verifying every quote deterministically…
+              </div>
+            )}
+
+            {result && (
+              <>
+                {result.demo && (
+                  <div className="rounded-full border border-[#E89D4A]/40 bg-[#E89D4A]/10 px-5 py-2.5 text-xs font-medium text-[#F4B870]">
+                    Demo mode (canned extraction): quotes below still pass through the real deterministic verifier.
+                  </div>
+                )}
+
+                {/* Top Bento KPI Row */}
+                <section className="grid gap-4 md:grid-cols-3">
+                  <div className="flex flex-col justify-between rounded-[24px] border border-white/10 bg-[#181818] p-5">
+                    <div className="flex items-center justify-between">
+                      <h2 className="font-display text-lg font-bold uppercase tracking-wide text-neutral-200">Evidence</h2>
+                      <span className="text-xs text-neutral-500">Quote-backed</span>
+                    </div>
+                    <div className="mt-4 flex items-end gap-6">
+                      <div>
+                        <span className="mb-1 inline-block h-0 w-0 border-x-[5px] border-b-[8px] border-x-transparent border-b-[#C9F269]" />
+                        <p className="font-display text-4xl font-extrabold leading-none text-white">{confirmedPct}%</p>
+                        <p className="mt-1 text-xs text-neutral-400">Confirmed ({confirmedList.length})</p>
                       </div>
-                    )}
-                  </article>
-                ))}
-              </div>
-            ))}
-          </section>
+                      <div>
+                        <span className="mb-1 inline-block h-0 w-0 border-x-[5px] border-t-[8px] border-x-transparent border-t-[#E89D4A]" />
+                        <p className="font-display text-4xl font-extrabold leading-none text-white">{unclearPct}%</p>
+                        <p className="mt-1 text-xs text-neutral-400">Unclear ({unclearList.length})</p>
+                      </div>
+                    </div>
+                    <CoverageDots confirmed={confirmedList.length} unclear={unclearList.length} missing={missingList.length} />
+                  </div>
 
-          <section className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-semibold">Draft brief (editable)</h2>
-                <div className="flex items-center gap-3 text-sm">
-                  {briefDirty && <button className="underline text-slate-600" onClick={syncBrief}>Sync from items</button>}
-                  <button className="underline" onClick={() => copy("brief", brief)}>{copied === "brief" ? "Copied" : "Copy"}</button>
-                </div>
-              </div>
-              <textarea value={brief} onChange={(e) => { setBrief(e.target.value); setBriefDirty(true); }} rows={14} className="w-full rounded border p-2 font-mono text-xs" />
-            </div>
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-semibold">Deliverables checklist (editable)</h2>
-                <div className="flex items-center gap-3 text-sm">
-                  {rowsDirty && <button className="underline text-slate-600" onClick={syncRows}>Sync from items</button>}
-                  <button className="underline" onClick={() => copy("rows", rows.map((r) => `[${r.confirmed ? "x" : " "}] ${r.text}`).join("\n"))}>{copied === "rows" ? "Copied" : "Copy"}</button>
-                </div>
-              </div>
-              {rows.map((r, idx) => (
-                <div key={r.id} className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={r.confirmed} onChange={(e) => { setRows(rows.map((x, j) => (j === idx ? { ...x, confirmed: e.target.checked } : x))); setRowsDirty(true); }} aria-label="Done" />
-                  <input value={r.text} onChange={(e) => { setRows(rows.map((x, j) => (j === idx ? { ...x, text: e.target.value } : x))); setRowsDirty(true); }} className="w-full rounded border p-1" />
-                </div>
-              ))}
-              <button className="text-sm underline" onClick={() => { setRows([...rows, { id: `row-${Date.now()}`, text: "To be confirmed", confirmed: false }]); setRowsDirty(true); }}>Add row</button>
-            </div>
-          </section>
+                  <div className="flex flex-col justify-between rounded-[24px] border border-white/10 bg-[#181818] p-5">
+                    <div className="flex items-center justify-between">
+                      <h2 className="font-display text-lg font-bold uppercase tracking-wide text-neutral-200">Open Gaps</h2>
+                      <span className="text-xs text-neutral-500">Checklist</span>
+                    </div>
+                    <div className="mt-4 flex items-end gap-6">
+                      <div>
+                        <span className="mb-1 inline-block h-2.5 w-2.5 rounded-full bg-[#F5F5F5]" />
+                        <p className="font-display text-4xl font-extrabold leading-none text-white">{missingList.length}</p>
+                        <p className="mt-1 text-xs text-neutral-400">Missing items</p>
+                      </div>
+                      <div>
+                        <span className="mb-1 inline-block h-2.5 w-2.5 rounded-full bg-[#FF6B6B]" />
+                        <p className="font-display text-4xl font-extrabold leading-none text-white">{blockingCount}</p>
+                        <p className="mt-1 text-xs text-neutral-400">Blocking gaps</p>
+                      </div>
+                    </div>
+                    <p className="mt-4 text-xs text-neutral-400">
+                      {result.rejected > 0
+                        ? `${result.rejected} AI suggestion(s) dropped (quote not found verbatim).`
+                        : "All AI suggestions matched verbatim quotes."}
+                    </p>
+                  </div>
 
-          <section className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h2 className="font-semibold">Questions for the client</h2>
-              <button className="text-sm underline" onClick={() => copy("q", questions.map((q, i) => `${i + 1}. ${q.text}`).join("\n"))}>{copied === "q" ? "Copied" : "Copy all"}</button>
-            </div>
-            {questions.length === 0 && <p className="text-sm text-slate-500">No open questions.</p>}
-            <ol className="list-decimal space-y-1 pl-5 text-sm">
-              {questions.map((q) => (
-                <li key={q.id}><span className={`mr-2 rounded border px-1 text-xs ${BADGE.missing}`}>{q.priority}</span>{q.text}</li>
-              ))}
-            </ol>
-          </section>
-        </>
-      )}
-    </main>
+                  <div className="flex flex-col justify-between rounded-[24px] border border-white/10 bg-[#181818] p-5">
+                    <div className="flex items-center justify-between">
+                      <h2 className="font-display text-lg font-bold uppercase tracking-wide text-neutral-200">Breakdown</h2>
+                      <span className="text-xs text-neutral-500">Total: {totalItems}</span>
+                    </div>
+                    <div className="mt-4 flex h-16 items-end gap-3">
+                      {[
+                        { label: "Confirmed", count: confirmedList.length, cls: "bg-[#C9F269] text-[#0A0A0A]" },
+                        { label: "Unclear", count: unclearList.length, cls: "bg-[#E89D4A] text-[#0A0A0A]" },
+                        { label: "Missing", count: missingList.length, cls: "bg-[#F5F5F5] text-[#0A0A0A]" },
+                      ].map((bar) => {
+                        const max = Math.max(confirmedList.length, unclearList.length, missingList.length, 1);
+                        const hPct = Math.max(28, Math.round((bar.count / max) * 100));
+                        return (
+                          <div key={bar.label} className="flex flex-1 flex-col items-center gap-1.5">
+                            <div
+                              className={`flex w-full items-center justify-center rounded-full text-xs font-bold ${bar.cls}`}
+                              style={{ height: `${hPct}%` }}
+                            >
+                              {bar.count}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="mt-3 flex items-center justify-between text-[11px] text-neutral-400">
+                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#C9F269]" />Confirmed</span>
+                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#E89D4A]" />Unclear</span>
+                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#F5F5F5]" />Missing</span>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Highlighted Original Request */}
+                <section id="triage" className="scroll-mt-6 rounded-[24px] border border-white/10 bg-[#181818] p-5 sm:p-6">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-display text-xl font-bold uppercase tracking-wide text-white">
+                      Original Request (Evidence Highlighted)
+                    </h2>
+                    <div className="flex items-center gap-3 text-xs text-neutral-400">
+                      <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#C9F269]" />Confirmed</span>
+                      <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#E89D4A]" />Unclear</span>
+                    </div>
+                  </div>
+                  <Highlighted text={analysedText} items={items} />
+                </section>
+
+                {/* 3-Column Triage */}
+                <section className="grid gap-4 md:grid-cols-3">
+                  {groups.map(({ s, list }) => (
+                    <div key={s} className={`flex flex-col rounded-[24px] border bg-[#181818] p-5 ${STATUS_STYLE[s].ring}`}>
+                      <div className="mb-4 flex items-center justify-between">
+                        <span className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1 font-display text-base font-bold uppercase tracking-wide ${STATUS_STYLE[s].pill}`}>
+                          {STATUS_STYLE[s].label} ({list.length})
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {list.length === 0 && (
+                          <p className="rounded-2xl border border-dashed border-white/10 p-3 text-xs text-neutral-500">None.</p>
+                        )}
+                        {list.map((i) => (
+                          <article key={i.id} className="space-y-2 rounded-2xl border border-white/10 bg-[#121212] p-3.5 text-sm">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="font-semibold text-white">{i.label}</p>
+                              {i.priority && (
+                                <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${PRIORITY_STYLE[i.priority]}`}>
+                                  {i.priority}
+                                </span>
+                              )}
+                            </div>
+                            {i.quote && (
+                              <blockquote className="rounded-xl border-l-2 border-white/25 bg-white/[0.03] px-3 py-2 text-xs leading-relaxed text-neutral-200">
+                                “{i.quote}”
+                              </blockquote>
+                            )}
+                            <p className="text-[11px] leading-snug text-neutral-400">{i.note}</p>
+                            {i.status !== "missing" && (
+                              <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px]">
+                                {i.status === "confirmed" ? (
+                                  <button
+                                    className="rounded-full border border-[#E89D4A]/40 px-2.5 py-0.5 text-[#F4B870] transition hover:bg-[#E89D4A]/15"
+                                    onClick={() => demote(i.id)}
+                                  >
+                                    Mark unclear
+                                  </button>
+                                ) : i.flags.length === 0 ? (
+                                  <button
+                                    className="rounded-full border border-[#C9F269]/40 px-2.5 py-0.5 text-[#C9F269] transition hover:bg-[#C9F269]/15"
+                                    onClick={() => promote(i.id)}
+                                  >
+                                    Mark confirmed
+                                  </button>
+                                ) : (
+                                  <span className="text-neutral-500">Hedged wording: cannot confirm</span>
+                                )}
+                                <button
+                                  className="text-neutral-500 underline-offset-2 transition hover:text-neutral-200 hover:underline"
+                                  onClick={() => remove(i.id)}
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            )}
+                          </article>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </section>
+
+                {/* Editable Brief & Checklist */}
+                <section id="workspace" className="scroll-mt-6 grid gap-4 md:grid-cols-2">
+                  <div className="flex flex-col rounded-[24px] border border-white/10 bg-[#181818] p-5">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="font-display text-xl font-bold uppercase tracking-wide text-white">
+                        Draft Brief
+                      </h2>
+                      <div className="flex items-center gap-2 text-xs">
+                        {briefDirty && (
+                          <button
+                            className="rounded-full border border-white/15 px-3 py-1 text-neutral-300 transition hover:border-white/30 hover:text-white"
+                            onClick={syncBrief}
+                          >
+                            Sync from items
+                          </button>
+                        )}
+                        <button
+                          className="rounded-full bg-[#C9F269] px-3.5 py-1 font-semibold text-[#0A0A0A] transition hover:bg-[#d8fa88]"
+                          onClick={() => copy("brief", brief)}
+                        >
+                          {copied === "brief" ? "Copied" : "Copy"}
+                        </button>
+                      </div>
+                    </div>
+                    <textarea
+                      value={brief}
+                      onChange={(e) => {
+                        setBrief(e.target.value);
+                        setBriefDirty(true);
+                      }}
+                      rows={14}
+                      className="w-full flex-1 rounded-2xl border border-white/10 bg-[#111111] p-4 font-mono text-xs leading-relaxed text-neutral-200 outline-none focus:border-[#C9F269]/60"
+                    />
+                  </div>
+
+                  <div className="flex flex-col rounded-[24px] border border-white/10 bg-[#181818] p-5">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="font-display text-xl font-bold uppercase tracking-wide text-white">
+                        Deliverables Checklist
+                      </h2>
+                      <div className="flex items-center gap-2 text-xs">
+                        {rowsDirty && (
+                          <button
+                            className="rounded-full border border-white/15 px-3 py-1 text-neutral-300 transition hover:border-white/30 hover:text-white"
+                            onClick={syncRows}
+                          >
+                            Sync from items
+                          </button>
+                        )}
+                        <button
+                          className="rounded-full bg-[#C9F269] px-3.5 py-1 font-semibold text-[#0A0A0A] transition hover:bg-[#d8fa88]"
+                          onClick={() =>
+                            copy(
+                              "rows",
+                              rows.map((r) => `[${r.confirmed ? "x" : " "}] ${r.text}`).join("\n"),
+                            )
+                          }
+                        >
+                          {copied === "rows" ? "Copied" : "Copy"}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex-1 space-y-2">
+                      {rows.map((r, idx) => (
+                        <div
+                          key={r.id}
+                          className="flex items-center gap-2.5 rounded-full border border-white/10 bg-[#111111] px-3.5 py-2"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={r.confirmed}
+                            onChange={(e) => {
+                              setRows(rows.map((x, j) => (j === idx ? { ...x, confirmed: e.target.checked } : x)));
+                              setRowsDirty(true);
+                            }}
+                            aria-label="Done"
+                            className="h-4 w-4 shrink-0 accent-[#C9F269]"
+                          />
+                          <input
+                            value={r.text}
+                            onChange={(e) => {
+                              setRows(rows.map((x, j) => (j === idx ? { ...x, text: e.target.value } : x)));
+                              setRowsDirty(true);
+                            }}
+                            className="w-full bg-transparent text-xs text-neutral-100 outline-none"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      className="mt-3 self-start rounded-full border border-white/15 bg-[#222222] px-4 py-1.5 text-xs font-medium text-neutral-200 transition hover:border-[#C9F269]/50 hover:text-[#C9F269]"
+                      onClick={() => {
+                        setRows([...rows, { id: `row-${Date.now()}`, text: "To be confirmed", confirmed: false }]);
+                        setRowsDirty(true);
+                      }}
+                    >
+                      + Add row
+                    </button>
+                  </div>
+                </section>
+
+                {/* Questions for the client — timeline pill bars */}
+                <section id="questions" className="scroll-mt-6 rounded-[24px] border border-white/10 bg-[#181818] p-5 sm:p-6">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-display text-xl font-bold uppercase tracking-wide text-white">
+                        Questions for the Client ({questions.length})
+                      </h2>
+                      <p className="text-xs text-neutral-400">Priority-ordered and quoting the client&apos;s own wording.</p>
+                    </div>
+                    <button
+                      className="rounded-full bg-[#C9F269] px-4 py-1.5 text-xs font-semibold text-[#0A0A0A] transition hover:bg-[#d8fa88]"
+                      onClick={() => copy("q", questions.map((q, i) => `${i + 1}. ${q.text}`).join("\n"))}
+                    >
+                      {copied === "q" ? "Copied" : "Copy all"}
+                    </button>
+                  </div>
+                  {questions.length === 0 ? (
+                    <p className="rounded-2xl border border-dashed border-white/10 p-4 text-sm text-neutral-500">
+                      No open questions.
+                    </p>
+                  ) : (
+                    <ol className="space-y-2.5">
+                      {questions.map((q, idx) => (
+                        <li
+                          key={q.id}
+                          className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-[#121212] px-4 py-3 text-sm sm:flex-nowrap"
+                        >
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-bold text-white">
+                            {idx + 1}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${PRIORITY_STYLE[q.priority]}`}
+                          >
+                            {q.priority}
+                          </span>
+                          <span className="text-xs leading-relaxed text-neutral-200 sm:text-sm">{q.text}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+              </>
+            )}
+          </main>
+        </div>
+      </div>
+    </div>
   );
 }
