@@ -157,6 +157,14 @@ export default function ReviewApp() {
       setError("Copy failed. Select the text and copy manually.");
     }
   }
+  function downloadBrief() {
+    const url = URL.createObjectURL(new Blob([brief], { type: "text/markdown;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "clearbrief-draft.md";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
   function reset() {
     setResult(null);
     setItems([]);
@@ -367,9 +375,19 @@ export default function ReviewApp() {
                   )}
                 </div>
                 {error && (
-                  <p role="alert" className="mt-3 rounded-2xl border border-[#FF6B6B]/40 bg-[#FF6B6B]/10 px-4 py-2.5 text-sm text-[#FF9E9E]">
-                    {error}
-                  </p>
+                  <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#FF6B6B]/40 bg-[#FF6B6B]/10 px-4 py-2.5 text-sm text-[#FF9E9E]">
+                    <span>{error}</span>
+                    <button
+                      disabled={loading}
+                      onClick={() => {
+                        setText(SAMPLE_TEXT);
+                        run(true, SAMPLE_TEXT);
+                      }}
+                      className="rounded-full bg-[#F5F5F5] px-3.5 py-1 text-xs font-semibold text-[#0A0A0A] transition hover:bg-white disabled:opacity-40"
+                    >
+                      Try sample instead
+                    </button>
+                  </div>
                 )}
               </div>
             </section>
@@ -571,6 +589,12 @@ export default function ReviewApp() {
                             Sync from items
                           </button>
                         )}
+                        <button
+                          className="rounded-full border border-white/15 px-3 py-1 text-neutral-300 transition hover:border-white/30 hover:text-white"
+                          onClick={downloadBrief}
+                        >
+                          Download .md
+                        </button>
                         <button
                           className="rounded-full bg-[#C9F269] px-3.5 py-1 font-semibold text-[#0A0A0A] transition hover:bg-[#d8fa88]"
                           onClick={() => copy("brief", brief)}

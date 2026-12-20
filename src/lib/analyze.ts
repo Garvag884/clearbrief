@@ -5,6 +5,18 @@ import { verifyQuote } from "./verify";
 
 export type Extractor = (text: string, projectType: ProjectTypeT) => Promise<CandidateT[]>;
 
+/** Code-side sanity checks on AI output. They can only demote (to Unclear) or narrow flags, never promote. */
+export const MIN_CONFIRMED_QUOTE = 8;
+const NUMBERISH = /\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|lakh|crore|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today)\b/i;
+const NEGATION = /\b(no|not|without|never|none|nahi|don'?t|do not|doesn'?t|does not)\b|n't/i;
+const CATEGORY_EVIDENCE: Partial<Record<Category, RegExp>> = {
+  launch_date: /\d|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*|\b(mon|tues|wednes|thurs|fri|satur|sun)day|today|tomorrow|week|month|year|day|deadline|launch|live|before|by|until|till|diwali|eid|holi|christmas|festival|season|asap|soon|quarter/i,
+  budget: /\d|₹|\$|\brs\b|\binr\b|usd|rupee|dollar|lakh|crore|budget|\bk\b|pay|price|cost|afford|spend/i,
+  payment: /upi|card|paypal|stripe|razorpay|paytm|gpay|cash|\bcod\b|net ?banking|wallet|bank|pay|credit|debit/i,
+  online_ordering: /order|book|checkout|cart|shop|store|buy|sell|donat|reserv|appointment|payment|subscri|commerce|purchase/i,
+  domain_hosting: /domain|host|\.com|\.in\b|godaddy|hostinger|namecheap|vercel|wordpress|server|dns/i,
+};
+
 const ORDER = { confirmed: 0, unclear: 1, missing: 2 } as const;
 const PRIO = { Blocking: 0, Important: 1, Conditional: 2 } as const;
 
@@ -35,6 +47,12 @@ export function buildAnalysis(
     if (seen.has(key)) continue;
     seen.add(key);
     const flags = hedgeFlags(text, v.start, v.end, c.category);
+    let guard = "";
+    if (c.status === "confirmed" && flags.length === 0) {
+      if (v.text.trim().length < MIN_CONFIRMED_QUOTE) guard = "Quote is too short to confirm.";
+      else if (CATEGORY_EVIDENCE[c.category] && !CATEGORY_EVIDENCE[c.category]!.test(v.text)) guard = `Quote does not clearly state ${c.label.toLowerCase()}.`;
+      if (guard) flags.push("needs reviewer check");
+    }
     const status = c.status === "confirmed" && flags.length === 0 ? "confirmed" : "unclear";
     const id = `${status}-${c.category}-${n++}`;
     items.push({
@@ -48,13 +66,16 @@ export function buildAnalysis(
       note:
         status === "confirmed"
           ? "Stated in the client's own words."
-          : flags.length
+          : guard
+            ? guard
+            : flags.length
             ? `Vague or conditional wording: ${flags.map((f) => `"${f}"`).join(", ")}.`
             : c.reason || "Mentioned but ambiguous.",
       flags,
     });
-    exactByItem.set(id, c.exact);
-    negatedByItem.set(id, c.negated);
+    // AI flags are only trusted when the verified text backs them up.
+    exactByItem.set(id, c.exact && NUMBERISH.test(v.text));
+    negatedByItem.set(id, c.negated && NEGATION.test(text.slice(Math.max(0, v.start - 30), v.end)));
   }
 
   const missing = (category: MissingCategory, label: string, priority: Priority, note: string) =>

@@ -17,6 +17,8 @@ Fields:
 - negated: true if the client explicitly does NOT want it (e.g. "no online ordering").
 - label: short neutral description in your own words.
 - reason: one short sentence, only for unclear items.
+Deliverable synonyms count as deliverable: "site", "web page", "landing page", "online shop", "online store", "portfolio", "app" when the client says they need one.
+Partial ownership must be "unclear", never "confirmed": e.g. "we have a logo but no photos" does not say who supplies the photos or text. Use content_owner "confirmed" only when the client clearly says who provides the content.
 Rules: Do NOT invent anything. Do NOT output items for details the client never mentioned. If nothing is extractable return {"candidates":[]}.`;
 
 export function userPrompt(text: string, projectType: string): string {

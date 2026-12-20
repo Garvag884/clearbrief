@@ -39,7 +39,7 @@ export async function POST(req: Request) {
     return NextResponse.json(await analyze(text, projectType, extractCandidates));
   } catch (e) {
     if (e instanceof ExtractError) {
-      const status = e.code === "config" ? 503 : e.code === "timeout" ? 504 : 502;
+      const status = e.code === "config" ? 503 : e.code === "timeout" ? 504 : e.code === "rate_limited" ? 429 : 502;
       return err(status, e.code, e.message + (e.code === "config" ? " You can still try the built-in sample." : " Your text was not stored. Try again."));
     }
     return err(500, "internal", "Unexpected error. Try again.");
