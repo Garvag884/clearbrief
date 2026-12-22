@@ -6,7 +6,11 @@ import { verifyQuote } from "./verify";
 export type Extractor = (text: string, projectType: ProjectTypeT) => Promise<CandidateT[]>;
 
 /** Code-side sanity checks on AI output. They can only demote (to Unclear) or narrow flags, never promote. */
-export const MIN_CONFIRMED_QUOTE = 8;
+const WORDCHAR = /[\p{L}\p{N}]/u;
+/** A quote must not start or end inside a word ("web" inside "website"). Short whole-word quotes like "UPI" or "3 March" are fine. */
+function cutsWord(text: string, start: number, end: number): boolean {
+  return (start > 0 && WORDCHAR.test(text[start - 1]) && WORDCHAR.test(text[start])) || (end < text.length && WORDCHAR.test(text[end]) && WORDCHAR.test(text[end - 1]));
+}
 const NUMBERISH = /\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|lakh|crore|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today)\b/i;
 const NEGATION = /\b(no|not|without|never|none|nahi|don'?t|do not|doesn'?t|does not)\b|n't/i;
 const CATEGORY_EVIDENCE: Partial<Record<Category, RegExp>> = {
@@ -49,7 +53,7 @@ export function buildAnalysis(
     const flags = hedgeFlags(text, v.start, v.end, c.category);
     let guard = "";
     if (c.status === "confirmed" && flags.length === 0) {
-      if (v.text.trim().length < MIN_CONFIRMED_QUOTE) guard = "Quote is too short to confirm.";
+      if (cutsWord(text, v.start, v.end)) guard = "Quote starts or ends inside a word.";
       else if (CATEGORY_EVIDENCE[c.category] && !CATEGORY_EVIDENCE[c.category]!.test(v.text)) guard = `Quote does not clearly state ${c.label.toLowerCase()}.`;
       if (guard) flags.push("needs reviewer check");
     }

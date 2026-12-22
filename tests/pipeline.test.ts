@@ -115,8 +115,8 @@ describe("adversarial input", () => {
 });
 
 describe("code-side guards on AI output", () => {
-  it("short quote cannot be Confirmed", () => {
-    const a = buildAnalysis("need web now", "website", [c({ category: "deliverable", quote: "web now" })], false);
+  it("quote cutting a word in half cannot be Confirmed", () => {
+    const a = buildAnalysis("need website now", "website", [c({ category: "deliverable", quote: "need web" })], false);
     expect(a.items.find((i) => i.category === "deliverable" && i.status !== "missing")?.status).toBe("unclear");
   });
   it("budget item whose quote has no money wording is demoted", () => {
@@ -144,5 +144,14 @@ describe("code-side guards on AI output", () => {
     ], false);
     expect(a.items.filter((i) => i.status === "confirmed").map((i) => i.category).sort()).toEqual(["budget", "launch_date"]);
     expect(a.items.some((i) => i.category.endsWith("_exact"))).toBe(false);
+  });
+  it("short whole-word quotes (UPI, 3 March, site) stay Confirmed", () => {
+    const t = "Launch on 3 March. We take UPI. Need a site.";
+    const a = buildAnalysis(t, "website", [
+      c({ category: "launch_date", quote: "3 March", exact: true }),
+      c({ category: "payment", quote: "UPI" }),
+      c({ category: "deliverable", quote: "site" }),
+    ], false);
+    expect(a.items.filter((i) => i.status === "confirmed").map((i) => i.category).sort()).toEqual(["deliverable", "launch_date", "payment"]);
   });
 });

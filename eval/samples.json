@@ -97,11 +97,11 @@
      "deliverable",
      "pages",
      "design_style",
-     "online_ordering"
+     "online_ordering",
+     "launch_date"
     ],
     "unclear": [],
     "missing": [
-     "launch_date",
      "content_owner",
      "domain_hosting",
      "budget",
@@ -112,7 +112,7 @@
      "payment"
     ]
    },
-   "labelNote": "Ordering explicitly declined => online_ordering is stated; see note."
+   "labelNote": "Ordering explicitly declined => online_ordering is stated; see note. RELABELLED after run 1: 'next month' states timing like 'before Diwali' in S1, so launch_date=confirmed (exact date still missing)."
   },
   {
    "id": "S5",
@@ -150,18 +150,19 @@
      "payment",
      "launch_date"
     ],
-    "unclear": [],
+    "unclear": [
+     "content_owner"
+    ],
     "missing": [
      "design_style",
      "pages",
-     "content_owner",
      "domain_hosting",
      "budget",
      "launch_date_exact",
      "budget_exact"
     ]
    },
-   "labelNote": "Financial year end = event, exact date missing."
+   "labelNote": "Financial year end = event, exact date missing. RELABELLED after run 1: 'logo but no photos' mentions content ownership partially, so content_owner=unclear."
   },
   {
    "id": "S7",

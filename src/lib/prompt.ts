@@ -11,7 +11,8 @@ Fields:
   online_ordering = online ordering, booking, donations or checkout feature. payment = payment method.
   design_style = look and feel. pages = pages/sections/features list. content_owner = who supplies text/photos/logo.
   domain_hosting = domain or hosting. budget = money.
-- quote: EXACT characters copied from the message that support the item. Never paraphrase, translate or fix typos. Shortest supporting span.
+- quote: EXACT characters copied from the message that support the item. Never paraphrase, translate or fix typos. Use the shortest span that still names the thing (e.g. "3 March", "UPI", "need a website").
+- status: ONLY "confirmed" or "unclear". Never output "missing"; simply omit anything the client did not mention.
 - status: "confirmed" only if the client clearly and plainly stated it. "unclear" if vague, hedged, conditional, subjective or contradictory.
 - exact: true only for launch_date/budget when a specific calendar date, duration, number or range is given. "before Diwali" or "flexible" => false.
 - negated: true if the client explicitly does NOT want it (e.g. "no online ordering").
