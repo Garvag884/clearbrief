@@ -9,9 +9,31 @@ export class ExtractError extends Error {
 }
 
 const TIMEOUT_MS = 22_000;
-export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
+const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
+const RETRY_WAITS_MS = [700, 1800]; // two quick retries; failures return fast so total stays under maxDuration
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Retries only transient HTTP statuses. Timeouts, bad JSON and schema errors are never retried here. */
 async function post(url: string, headers: Record<string, string>, body: unknown): Promise<unknown> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await postOnce(url, headers, body);
+    } catch (e) {
+      const status = e instanceof ExtractError ? /status (\d+)/.exec(e.message)?.[1] : undefined;
+      if (status && RETRY_STATUS.has(Number(status)) && attempt < RETRY_WAITS_MS.length) {
+        await sleep(RETRY_WAITS_MS[attempt]);
+        continue;
+      }
+      if (status && Number(status) >= 500) {
+        throw new ExtractError("upstream", `The AI service is busy (status ${status}). Try again in a few seconds.`);
+      }
+      throw e;
+    }
+  }
+}
+
+async function postOnce(url: string, headers: Record<string, string>, body: unknown): Promise<unknown> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
@@ -31,7 +53,7 @@ async function post(url: string, headers: Record<string, string>, body: unknown)
 async function callGemini(text: string, projectType: ProjectTypeT): Promise<string> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new ExtractError("config", "The AI provider is not configured on this server.");
-  const model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
   const data = (await post(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
     { "x-goog-api-key": key },
@@ -76,7 +98,10 @@ export function parseCandidates(raw: string): CandidateT[] {
     throw new ExtractError("invalid", "AI response was not valid JSON.");
   }
   const parsed = ExtractResponse.safeParse(json);
-  if (!parsed.success) throw new ExtractError("invalid", "AI response failed schema validation.");
+  if (!parsed.success) {
+    const detail = parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".") || "(root)"}: ${i.code}`).join("; ");
+    throw new ExtractError("invalid", `AI response failed schema validation (${detail}).`);
+  }
   return parsed.data.candidates;
 }
 
