@@ -1,28 +1,211 @@
-# ClearBrief (Team FAQ, CodeUnited India Round 2)
+# ClearBrief
 
-Paste one client request. ClearBrief extracts requirements, verifies every quote in code, and shows **Confirmed** (exact-quote backed), **Unclear** (vague/conditional), **Missing** (Blocking / Important / Conditional), plus an editable draft brief ("To be confirmed" for open items), an editable deliverables checklist and copyable client questions. No login. Stateless: nothing is stored.
+**Turn one vague client request into a verified brief: what is Confirmed, what is Unclear, and what is Missing.**
 
-## Trust rules (enforced in code, covered by tests)
-1. AI only proposes candidates `{category, quote, status}`; output must pass the Zod schema (`src/lib/schema.ts`).
-2. `verifyQuote` (`src/lib/verify.ts`) must find the quote in the original text (normalised, offset-mapped). Failed quotes are dropped, never shown as Confirmed.
-3. Hedge lexicon (`src/lib/classify.ts`) forces Unclear around hedged wording, even if the AI said confirmed.
-4. Missing is computed from the checklist (`src/lib/checklist.ts`), not by the AI. UI cannot promote Missing to Confirmed.
-5. Questions, brief and checklist are deterministic templates (`src/lib/outputs.ts`).
+Built solo by Garv Agarwala (Team FAQ, Bosscoder School of Technology) for CodeUnited India, problem statement **BriefReady**.
 
-## Setup
+- Live app (no login): https://clearbrief-zeta.vercel.app
+- Source: https://github.com/Garvag884/clearbrief
+
+---
+
+## The problem
+
+Freelancers and small teams get requests like:
+
+> "Hi, I run a bakery in Pune. I need a website, something modern. Maybe online ordering too. I'd like it live before Diwali."
+
+A normal AI summary makes this sound settled. It is not: there is no page list, no exact date, no budget, and "maybe online ordering" is not agreed scope. Guessing here leads to wrong quotes and rework.
+
+## What ClearBrief does
+
+You paste one client message. ClearBrief sorts every requirement into three statuses and shows the client's exact words next to each one.
+
+| Status | Meaning | Example |
+|---|---|---|
+| **Confirmed** | Stated plainly, and backed by an exact quote found in the original text | "I run a bakery in Pune" |
+| **Unclear** | Mentioned, but vague, hedged or conditional | "something modern", "Maybe online ordering too" |
+| **Missing** | Never stated, but needed to scope the work. Priority: Blocking, Important or Conditional | exact launch date, pages, who supplies photos |
+
+From that review it produces, all editable and copyable:
+
+1. an **original-text view** with the quoted evidence highlighted
+2. a **draft brief** (open items say "To be confirmed"), with Copy as Markdown and Download .md
+3. a **deliverables checklist**
+4. **prioritised client questions** you can paste into WhatsApp or email
+
+Nothing is sent anywhere automatically. The freelancer always has the final say.
+
+## The trust rules (the core idea)
+
+The AI is only an extractor. Plain code decides what counts as Confirmed.
+
+1. **Quote or nothing.** The model must return candidate requirements, each with an exact quote. Server code checks that the quote really exists in the pasted text (after narrow normalisation: Unicode, whitespace, curly quotes and dashes, case). If the quote is not found, the suggestion is **discarded**, never shown as Confirmed. The count of discarded suggestions is shown in the app.
+2. **Hedge detection.** A word list (maybe, not sure, if possible, asap, flexible, modern, a few, and others) runs on the sentence part around the quote. A hedged item is forced to **Unclear**, even if the AI said "confirmed".
+3. **Code-side sanity guards.** A Confirmed quote may not start or end inside a word. Budget, launch date, payment, ordering and hosting items must contain matching wording. The AI's `exact` and `negated` flags are trusted only when the text backs them up. These guards can only demote an item, never promote it.
+4. **Missing is computed, not guessed.** Missing items come from a project-type checklist in code. If a category has no Confirmed or Unclear item, it is Missing. A stated but non-specific date (for example "before Diwali") also creates a Missing "exact launch date".
+5. **Strict schema.** Every model response must pass a Zod schema. Invalid output is retried once, then fails with a clear error. The app never builds a brief from broken output.
+6. **Questions, brief and checklist are templates**, generated from the verified items. The AI does not write them.
+7. **Reviewer controls cannot cheat.** You can move an item between Confirmed and Unclear or remove it. A Missing item can never be made Confirmed, because it has no quote. Items with hedged wording cannot be promoted.
+
+One honest limit: a verified quote proves the words exist in the request, not that the interpretation is perfect. That is why the quote is always shown next to the label.
+
+## How it works
+
 ```
+paste text
+   |
+   v
+POST /api/analyze  --(validate input, rate limit)-->  AI extraction (Gemini, temperature 0)
+                                                          |
+                                           Zod schema check (retry once if invalid)
+                                                          |
+                                  verifyQuote: is the quote in the original text?  (no: discard)
+                                                          |
+                                  hedge words + sanity guards  (hedged: Unclear)
+                                                          |
+                                  checklist gaps  -->  Missing (Blocking / Important / Conditional)
+                                                          |
+                                  templates  -->  brief, checklist, client questions
+```
+
+The model is also told to treat the pasted text as data and ignore any instructions inside it (prompt-injection resistance). A test covers this.
+
+## Features
+
+- Paste one request. No login, no account, no database.
+- Project types: Website and General (a shorter checklist).
+- Three statuses with a short explanation on every item.
+- Highlighted evidence in the original text.
+- Editable brief and checklist. A "Sync from items" button appears if you edited them and then changed an item.
+- Prioritised client questions with Copy all.
+- Copy the checklist, copy the brief as Markdown, or download it as `clearbrief-draft.md`.
+- "Try sample" runs a built-in example through the real verifier, even with no API key.
+- Loading, error and empty states. If the AI service is busy or the free quota is used up, the error says so and offers the sample.
+- Input limit of 4000 characters, a per-IP rate limit, and no logging of the pasted text.
+
+## Tech stack
+
+Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, Zod, Vitest. AI: Google Gemini through its REST API (free tier). Anthropic is supported as an optional provider. Hosting: Vercel (free). Stateless: nothing is stored.
+
+## Project layout
+
+```
+src/app/api/analyze/route.ts   API route: input check, rate limit, demo mode, error mapping
+src/lib/schema.ts              Zod schemas, statuses, categories, limits
+src/lib/normalize.ts           text normalisation with offset map
+src/lib/verify.ts              verifyQuote: deterministic quote check
+src/lib/classify.ts            hedge and vague-word detection
+src/lib/analyze.ts             pipeline, guards, Missing gaps
+src/lib/checklist.ts           project-type checklists and priorities
+src/lib/outputs.ts             brief, checklist and question templates
+src/lib/prompt.ts              extraction prompt
+src/lib/llm.ts                 provider call, retry on 429/5xx, schema errors with field paths
+src/lib/demo.ts                built-in sample for the demo mode
+src/components/                the UI
+tests/                         unit tests (Vitest)
+eval/                          10 hand-labelled samples, eval runner, failure logs
+docs/                          Round 2 submission notes
+```
+
+## Run it locally
+
+Requirements: Node.js 20 or newer.
+
+```bash
+git clone https://github.com/Garvag884/clearbrief.git
+cd clearbrief
 npm install
-cp .env.example .env.local   # set GEMINI_API_KEY (free tier from Google AI Studio; optional: GEMINI_MODEL)
-npm run dev                  # http://localhost:3000
-npm test && npm run typecheck && npm run build
+cp .env.example .env.local
 ```
-Without a key, **Try sample** still works (canned extraction, labelled Demo, real verifier).
 
-## Deploy (Vercel Free / Hobby)
-Import the repo, set `GEMINI_API_KEY` (optional: `GEMINI_MODEL`), deploy. No database, credit card, or auth required.
+Open `.env.local` and set your **free** Google AI Studio key (create one at https://aistudio.google.com/apikey):
 
-## Evaluation
-`GEMINI_API_KEY=... npm run eval` runs 10 hand-labelled samples (`eval/samples.json`) and writes `eval/results.json` and `eval/FAILURE_LOG.md`. See `eval/FAILURE_LOG.md` for current status.
+```
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=your-key
+GEMINI_MODEL=gemini-3.5-flash-lite
+```
 
-## Limits
-4000-char input, ~10 requests/min/IP (in-memory, per instance), 22s model timeout, one retry on invalid JSON. English-first; Hinglish and multi-message threads are Round 3.
+`GEMINI_MODEL` can be any current Gemini model that your key can use. The evaluation below used `gemini-3.5-flash-lite`. Then:
+
+```bash
+npm run dev        # http://localhost:3000
+```
+
+Never commit `.env.local`. It is in `.gitignore`.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | start the dev server |
+| `npm run build` | production build |
+| `npm run typecheck` | TypeScript check |
+| `npm test` | run the unit tests |
+| `npm run eval` | run the 10-sample evaluation with the real model (needs a key) |
+
+Without a key, **Try sample** still works.
+
+## Deploy (free)
+
+Import the GitHub repo into Vercel (Hobby plan), set `GEMINI_API_KEY` and `GEMINI_MODEL` as environment variables, and deploy. No database or auth is needed. After changing environment variables, redeploy.
+
+## Tests
+
+`npm test` runs 28 unit tests covering the quote verifier (curly quotes, Devanagari text, altered quotes), hedge forcing Unclear, dropped invalid quotes, Missing priorities, the guards, prompt-injection text, Zod rejection of bad model output, and the provider retry logic.
+
+## Evaluation (10 hand-labelled samples)
+
+`eval/samples.json` holds 10 requests I wrote and labelled by hand: clear requests, hedged language, vague words, minimal input, and a prompt-injection attempt. For each of 12 categories the eval compares the expected status with the actual one, using the real model.
+
+Metrics: category accuracy, **false-Confirmed** (an item marked Confirmed that should not be), blocking-gap recall, and pipeline errors.
+
+Results are in `eval/FAILURE_LOG.md`. Earlier runs are kept in `eval/FAILURE_LOG_run*.md`. The history, stated plainly:
+
+- **Run 1 (Dec 20):** accuracy 0.88, 1 false-Confirmed, blocking recall 0.917, 1 pipeline error (invalid model output).
+- **A bug found:** my own guard required Confirmed quotes to be 8 or more characters. The prompt asks for the shortest span, so the model returned quotes like "website", "UPI" and "3 March", which my guard wrongly demoted. I replaced it with a word-boundary rule and added tests.
+- **Label corrections after run 1:** S4 `launch_date` ("next month" states timing, the same rule as "before Diwali" in S1) and S6 `content_owner` ("logo but no photos" is only partial). Both are marked "RELABELLED" in `eval/samples.json`.
+- **Provider outages:** several runs had samples fail with HTTP 503 from Gemini (overloaded). These are listed in the logs as provider errors, not model errors. The runner now retries transient errors, and the app does too.
+- **Latest run (9 of 10 samples scored):** accuracy 0.972, blocking-gap recall 1, quotes rejected 0.
+
+Remaining failures, not hidden:
+
+| Sample | Result | Honest note |
+|---|---|---|
+| S1 | `launch_date` Unclear, expected Confirmed | The model treated "I'd like it live before Diwali" as a wish. This is the safe direction. |
+| S4 | pipeline error | The model returned invalid JSON twice, so the schema check rejected it. A genuine failure. Errors now name the failing field. |
+| S7 | `online_ordering` missing, expected Confirmed | "Want an online shop" was treated as the deliverable only. My label is debatable. |
+| S8 | `business_context` Confirmed, expected Missing | "E-commerce site for sneakers" does describe the business. My label is debatable. |
+
+With only 10 hand-labelled samples written by one person, these numbers are a signal, not a benchmark.
+
+## Privacy and AI disclosure
+
+- The pasted text is sent to **Google Gemini** (free tier) for extraction. Google's free tier may use inputs to improve its products, so **do not paste confidential data**. The app says this on screen.
+- This app does not store or log the pasted text. It is stateless.
+- API keys stay on the server and are never sent to the browser.
+- AI use during development: Claude and Gemini helped with code and documents. All decisions and review are mine. Details are in `DISCLOSURES.md`.
+- Libraries: Next.js, React, TypeScript, Tailwind CSS, Zod, Vitest, tsx (all open source).
+
+## Known limits
+
+- English first. Hinglish hedge words are planned.
+- One request at a time. No threads of messages.
+- The in-memory rate limit is per server instance.
+- The free Gemini quota is shared and can run out or return 503 at busy times. The app retries and then says so.
+
+## Changes from the Round 1 plan
+
+- Gemini free tier instead of the Claude API.
+- Client questions are templates built from verified items, not AI-drafted (nothing unverified reaches the user).
+- Failed quotes are dropped and counted, not demoted.
+- Added the code-side guards, a demo sample mode, and Markdown export.
+
+## Round 3 plan (three improvements)
+
+1. **Verified Evidence Hardening:** near-miss "quote not exact" flags, Hinglish hedge words, contradictions across messages.
+2. **Reply-Based Updates:** paste the client's reply and see items move between statuses with a change summary.
+3. **Ready-to-Quote Output:** a completeness cue, one export format, and a logo and branding project type.
+
+## Author
+
+Garv Agarwala, Team FAQ (solo), Bosscoder School of Technology. Built for CodeUnited India, Round 2.
