@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { buildBrief, buildChecklist, buildQuestions, type ChecklistRow } from "@/lib/outputs";
-import { SAMPLE_TEXT } from "@/lib/demo";
+import { pickSample } from "@/lib/demo";
 import { MAX_INPUT_CHARS, type Analysis, type Priority, type ProjectTypeT, type ReviewItem } from "@/lib/schema";
 
 const STATUS_STYLE = {
@@ -358,8 +358,8 @@ export default function ReviewApp() {
                   <button
                     disabled={loading}
                     onClick={() => {
-                      setText(SAMPLE_TEXT);
-                      run(true, SAMPLE_TEXT);
+                      const s = pickSample(); setText(s);
+                      run(true, s);
                     }}
                     className="rounded-full border border-white/15 bg-[#222222] px-5 py-2.5 text-sm font-medium text-neutral-100 transition hover:border-white/30 hover:bg-[#2a2a2a] disabled:opacity-40"
                   >
@@ -380,8 +380,8 @@ export default function ReviewApp() {
                     <button
                       disabled={loading}
                       onClick={() => {
-                        setText(SAMPLE_TEXT);
-                        run(true, SAMPLE_TEXT);
+                        const s = pickSample(); setText(s);
+                        run(true, s);
                       }}
                       className="rounded-full bg-[#F5F5F5] px-3.5 py-1 text-xs font-semibold text-[#0A0A0A] transition hover:bg-white disabled:opacity-40"
                     >

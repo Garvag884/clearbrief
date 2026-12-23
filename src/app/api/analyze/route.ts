@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { analyze } from "@/lib/analyze";
-import { DEMO_CANDIDATES, isSample } from "@/lib/demo";
+import { demoCandidatesFor } from "@/lib/demo";
 import { ExtractError, extractCandidates } from "@/lib/llm";
 import { AnalyzeRequest } from "@/lib/schema";
 
@@ -33,8 +33,9 @@ export async function POST(req: Request) {
   if (!parsed.success) return err(400, "invalid_input", "Paste a request between 3 and 4000 characters.");
   const { text, projectType, demo } = parsed.data;
   try {
-    if (demo && isSample(text)) {
-      return NextResponse.json(await analyze(text, projectType, async () => DEMO_CANDIDATES, true));
+    const canned = demo ? demoCandidatesFor(text) : null;
+    if (canned) {
+      return NextResponse.json(await analyze(text, projectType, async () => canned, true));
     }
     return NextResponse.json(await analyze(text, projectType, extractCandidates));
   } catch (e) {
