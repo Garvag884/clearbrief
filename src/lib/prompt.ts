@@ -20,6 +20,7 @@ Fields:
 - reason: one short sentence, only for unclear items.
 Deliverable synonyms count as deliverable: "site", "web page", "landing page", "online shop", "online store", "portfolio", "app" when the client says they need one.
 Partial ownership must be "unclear", never "confirmed": e.g. "we have a logo but no photos" does not say who supplies the photos or text. Use content_owner "confirmed" only when the client clearly says who provides the content.
+Casual or Gen Z wording counts as hedging: "idk", "ig" (I guess), "prolly", "kinda", "sorta", "lowkey", "imo", "ukw", "tbd", "ish", "or whatever" make an item "unclear". Fillers such as "ngl", "tbh", "icl", "fr", "highkey", "rn", "atm", "lmk" do not change meaning. Quotes must still be copied exactly; never expand abbreviations.
 Rules: Do NOT invent anything. Do NOT output items for details the client never mentioned. If nothing is extractable return {"candidates":[]}.`;
 
 export function userPrompt(text: string, projectType: string): string {

@@ -6,13 +6,16 @@ const UNIVERSAL: string[] = [
   "if possible", "if needed", "if we", "if you", "depending", "depends", "unless", "tbd", "to be decided",
   "or something", "something like", "kind of", "sort of", "preferably", "ideally", "not decided", "undecided",
   "no idea", "whenever", "either",
+  // casual / Gen Z hedges and vagueness (demote-only; intensifiers like ngl, tbh, icl, fr, highkey are NOT hedges)
+  "prolly", "idk", "idek", "ig", "kinda", "sorta", "lowkey", "imo", "ukw", "you know what i mean",
+  "whatever works", "or whatever", "figure it out later", "we'll see", "will see", "etc", "ish",
 ];
 
 /** Category-specific vague wording. */
 const BY_CATEGORY: Partial<Record<Category, string[]>> = {
-  launch_date: ["asap", "soon", "shortly", "quickly", "urgent", "no rush", "flexible", "sometime", "eventually"],
+  launch_date: ["asap", "soon", "later", "shortly", "quickly", "urgent", "no rush", "flexible", "sometime", "eventually"],
   budget: ["flexible", "around", "approx", "approximately", "roughly", "negotiable", "pay well", "decent", "reasonable", "ish", "no budget"],
-  design_style: ["modern", "clean", "simple", "nice", "good", "professional", "attractive", "sleek", "minimal", "beautiful", "premium", "cool", "something"],
+  design_style: ["modern", "clean", "simple", "nice", "good", "professional", "attractive", "sleek", "minimal", "beautiful", "premium", "cool", "something", "basic", "whatever", "vibe", "vibes", "aesthetic"],
   pages: ["few", "couple", "several", "some", "basic"],
   online_ordering: ["not sure"],
 };
