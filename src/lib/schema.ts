@@ -85,3 +85,15 @@ export interface Analysis {
   demo: boolean;
   nearMisses: NearMiss[];
 }
+
+/** Client-side check of the API response. */
+export const AnalysisResponse = z.object({
+  items: z.array(z.object({
+    id: z.string(), status: z.enum(STATUSES), category: z.string(), label: z.string(),
+    quote: z.string().nullable(), start: z.number().nullable(), end: z.number().nullable(),
+    note: z.string(), flags: z.array(z.string()),
+  }).passthrough()),
+  rejected: z.number(),
+  demo: z.boolean(),
+  nearMisses: z.array(z.object({ category: z.string(), label: z.string(), proposed: z.string(), closest: z.string() }).passthrough()),
+});

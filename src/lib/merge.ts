@@ -1,10 +1,11 @@
 import { computeGaps } from "./analyze";
-import { detectContradictions, overlaps, type Contradiction } from "./contradictions";
+import { applyCorrections, detectContradictions, overlaps, type Contradiction } from "./contradictions";
 import { normalizePlain } from "./normalize";
 import type { Analysis, NearMiss, ProjectTypeT, ReviewItem } from "./schema";
 
 export interface ReplyDiff {
   confirmed: string[];
+  replaced: string[]; // earlier statements the client corrected
   unclear: string[];
   stillMissing: string[];
   conflicts: Contradiction[];
@@ -44,9 +45,12 @@ export function applyReply(items: ReviewItem[], messages: string[], reply: strin
     added.push(item);
   }
 
-  const merged = computeGaps(next, projectType);
+  const corrected = applyCorrections(nextMessages, next);
+  const replaced = items.filter((i) => i.status === "confirmed" && !corrected.some((n) => n.id === i.id && n.status === "confirmed")).map(describe);
+  const merged = computeGaps(corrected, projectType);
   const nearMisses = analysis.nearMisses.map((n) => ({ ...n, source }));
   const diff: ReplyDiff = {
+    replaced,
     confirmed: added.filter((i) => i.status === "confirmed").map(describe),
     unclear: added.filter((i) => i.status === "unclear").map(describe),
     stillMissing: merged.filter((i) => i.status === "missing").map((i) => i.label),

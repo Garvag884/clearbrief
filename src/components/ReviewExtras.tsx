@@ -20,6 +20,7 @@ export function ReadinessBadge({ state }: { state: ReturnType<typeof readiness> 
             ? "No Blocking or Important gaps and no open contradictions. A person should still review the scope."
             : "No Blocking gaps or open contradictions. Treat any figure as an estimate until the details below are settled."}
       </p>
+      {!state.ready && <a href="#questions" className="mt-1 inline-block text-xs underline">See the questions to ask</a>}
       {state.outstanding.length > 0 && <p className="mt-1 break-words text-xs text-neutral-300">Important details outstanding: {state.outstanding.join(", ")}.</p>}
     </div>
   );
@@ -112,6 +113,7 @@ export function ReplyPanel(props: {
           <p className="mb-2 text-sm font-semibold text-white">What changed after reply {props.count}</p>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             <DiffGroup title="Moved to Confirmed" rows={diff.confirmed} />
+            <DiffGroup title="Replaced by correction" rows={diff.replaced} />
             <DiffGroup title="Newly Unclear" rows={diff.unclear} />
             <DiffGroup title="Still Missing" rows={diff.stillMissing} />
             <DiffGroup title="New contradictions" rows={diff.conflicts.map((c) => `${c.message}: “${c.a.quote}” vs “${c.b.quote}”`)} />

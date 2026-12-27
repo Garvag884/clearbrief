@@ -1,0 +1,111 @@
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { analyze, buildAnalysis } from "@/lib/analyze";
+import { detectContradictions } from "@/lib/contradictions";
+import { extractCandidates } from "@/lib/llm";
+import { applyReply } from "@/lib/merge";
+import { buildChecklist, buildQuestions } from "@/lib/outputs";
+import { buildPrintHtml } from "@/lib/pdf";
+import { withRules } from "@/lib/rules";
+import type { ProjectTypeT, ReviewItem } from "@/lib/schema";
+
+const { samples } = JSON.parse(readFileSync("eval/samples.json", "utf8")) as {
+  samples: { id: string; text: string; projectType?: ProjectTypeT; contradictions?: number; expected: { confirmed: string[] } }[];
+};
+const rulesOnly = (text: string, type: ProjectTypeT = "website") => analyze(text, type, withRules(async () => []));
+const confirmed = (items: ReviewItem[]) => items.filter((i) => i.status === "confirmed").map((i) => i.category);
+const byId = (id: string) => samples.find((s) => s.id === id)!;
+
+describe("rule backstop", () => {
+  it("adds no false-Confirmed on any of the 20 samples", async () => {
+    for (const s of samples) {
+      const a = await rulesOnly(s.text, s.projectType);
+      for (const c of confirmed(a.items)) expect(s.expected.confirmed, `${s.id}:${c}`).toContain(c);
+    }
+  });
+  it.each([
+    ["S3", ["deliverable"]],
+    ["S4", ["design_style"]],
+    ["S5", ["deliverable", "business_context", "launch_date"]],
+    ["S7", ["deliverable", "business_context", "online_ordering", "domain_hosting"]],
+  ])("recovers %s even if the model returns nothing", async (id, cats) => {
+    expect(confirmed((await rulesOnly(byId(id).text)).items)).toEqual(expect.arrayContaining(cats));
+  });
+  it.each(["We don't need a website.", "Do you need a website?", "I already have a website.", "If we need a website, I will call."])("does not confirm a deliverable from: %s", async (t) => {
+    expect(confirmed((await rulesOnly(t)).items)).not.toContain("deliverable");
+  });
+});
+
+describe("product versus business", () => {
+  const run = (text: string, quote: string) => buildAnalysis(text, "website", [{ category: "business_context", label: "b", quote, status: "confirmed", exact: false, negated: false, reason: "" }]);
+  it("S8: does not treat a product category as business context", () => {
+    expect(confirmed(run(byId("S8").text, "E-commerce site for sneakers").items)).not.toContain("business_context");
+  });
+  it.each(["Website for my sneaker store", "Website for a dental clinic"])("keeps %s", (t) => expect(confirmed(run(t, t).items)).toContain("business_context"));
+});
+
+describe("corrections and new conflict types", () => {
+  it.each(samples.filter((s) => s.id === "S17" || s.id === "S20"))("$id: a correction is not an open contradiction", (s) => expect(detectContradictions([s.text])).toHaveLength(0));
+  it("demotes the old value if the new one was not extracted", () => {
+    const text = "Launch on 1 April. Actually the launch is on 20 April.";
+    const a = buildAnalysis(text, "website", [{ category: "launch_date", label: "d", quote: "Launch on 1 April", status: "confirmed", exact: true, negated: false, reason: "" }]);
+    expect(confirmed(a.items)).not.toContain("launch_date");
+  });
+  it("replaces a value corrected in a reply and reports it", () => {
+    const c = (quote: string) => ({ category: "launch_date" as const, label: quote, quote, status: "confirmed" as const, exact: true, negated: false, reason: "" });
+    const first = buildAnalysis("Launch on 1 April.", "website", [c("Launch on 1 April")]);
+    const reply = "Sorry, launch on 20 April.";
+    const r = applyReply(first.items, ["Launch on 1 April."], reply, buildAnalysis(reply, "website", [c("launch on 20 April")]), "website");
+    expect(r.diff.conflicts).toHaveLength(0);
+    expect(r.diff.replaced).toHaveLength(1);
+    expect(r.items.filter((i) => i.status === "confirmed").map((i) => i.quote)).toEqual(["launch on 20 April"]);
+  });
+  it.each([
+    "We need 3 pages. We need 8 pages.",
+    "Colours should be blue. The theme colour is red.",
+    "I want a dark theme. Use a light theme.",
+    "We need a mobile app. We don't need an app.",
+  ])("flags: %s", (t) => expect(detectContradictions([t])).toHaveLength(1));
+  it.each([
+    "We need 3 pages. Those three pages are enough.",
+    "Colours should be blue and white. White colour for the background.",
+    "I don't want a flashy site. Keep it minimal.",
+    "We have no website. We need a website.",
+  ])("does not flag: %s", (t) => expect(detectContradictions([t])).toHaveLength(0));
+});
+
+describe("provider cancellation and timeout", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+  const hang = () => vi.fn((_u: string, o: RequestInit) => new Promise((_r, reject) => o.signal!.addEventListener("abort", () => reject(Object.assign(new Error("a"), { name: "AbortError" })))));
+  it("times out a hanging request", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "k");
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", hang());
+    const p = extractCandidates("x", "website").catch((e) => e);
+    await vi.advanceTimersByTimeAsync(26_000);
+    expect((await p).code).toBe("timeout");
+  });
+  it("stops when the caller cancels", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "k");
+    const f = hang();
+    vi.stubGlobal("fetch", f);
+    const ctrl = new AbortController();
+    const p = extractCandidates("x", "website", undefined, ctrl.signal).catch((e) => e);
+    ctrl.abort();
+    expect((await p).code).toBe("timeout");
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("PDF for every project type", () => {
+  it.each(["website", "general", "logo_branding"] as const)("%s separates Unclear and Missing and escapes long text", async (type) => {
+    const a = await rulesOnly("Need a website asap.", type);
+    const html = buildPrintHtml({ items: a.items, rows: buildChecklist(a.items, type), questions: buildQuestions(a.items, type), conflicts: [], status: "s", date: "d", editedBrief: "<x>".repeat(500) });
+    for (const h of ["Confirmed scope", "Unclear:", "Missing:", "responsibilities"]) expect(html).toContain(h);
+    expect(html).not.toContain("<x>");
+  });
+});

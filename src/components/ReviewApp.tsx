@@ -8,7 +8,7 @@ import { applyReply, isRepeat, resolveContradiction, type ReplyDiff } from "@/li
 import { buildPrintHtml } from "@/lib/pdf";
 import { readiness } from "@/lib/readiness";
 import { Conflicts, EmptyPreview, NearMisses, ReadinessBadge, ReplyPanel } from "./ReviewExtras";
-import { MAX_INPUT_CHARS, type Analysis, type NearMiss, type Priority, type ProjectTypeT, type ReviewItem } from "@/lib/schema";
+import { AnalysisResponse, MAX_INPUT_CHARS, type Analysis, type NearMiss, type Priority, type ProjectTypeT, type ReviewItem } from "@/lib/schema";
 
 const STATUS_STYLE = {
   confirmed: {
@@ -34,15 +34,30 @@ const STATUS_STYLE = {
   },
 } as const;
 
-// Only a flag that the page was left mid-review. Client text is never stored.
-const LEFT_KEY = "clearbrief-had-review";
+// Refresh recovery: this tab only (sessionStorage). Cleared by Clear and when the tab closes. Never sent anywhere.
+const SAVE_KEY = "clearbrief-review";
 
-async function requestAnalysis(body: { text: string; projectType: ProjectTypeT; demo: boolean; mode?: "reply" }): Promise<Analysis> {
-  const res = await fetch("/api/analyze", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {
+async function requestAnalysis(body: { text: string; projectType: ProjectTypeT; demo: boolean; mode?: "reply" }, signal: AbortSignal): Promise<Analysis> {
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const onAbort = () => ctrl.abort();
+  if (signal.aborted) ctrl.abort();
+  else signal.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, 35_000);
+  let res: Response;
+  try {
+    res = await fetch("/api/analyze", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: ctrl.signal });
+  } catch {
+    if (timedOut) throw new Error("This is taking too long. Your text is still here, so try again.");
+    if (signal.aborted) throw new Error("Cancelled. Your text is still here.");
     throw new Error("Network error. Check your connection and try again.");
-  });
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", onAbort);
+  }
   const data = await res.json().catch(() => null);
   if (!res.ok || !data) throw new Error(data?.error?.message ?? "The server could not finish the request. Try again.");
+  if (!AnalysisResponse.safeParse(data).success) throw new Error("The server returned an unexpected response. Try again.");
   return data as Analysis;
 }
 
@@ -70,7 +85,7 @@ function Highlighted({ text, items }: { text: string; items: ReviewItem[] }) {
   });
   out.push(text.slice(pos));
   return (
-    <p className="whitespace-pre-wrap rounded-2xl border border-white/10 bg-[#121212] p-4 text-sm leading-relaxed text-neutral-200">
+    <p tabIndex={0} className="max-h-96 overflow-y-auto whitespace-pre-wrap break-words rounded-2xl border border-white/10 bg-[#121212] p-4 text-sm leading-relaxed text-neutral-200">
       {out}
     </p>
   );
@@ -109,7 +124,10 @@ export default function ReviewApp() {
   const [replyError, setReplyError] = useState<string | null>(null);
   const [replyLoading, setReplyLoading] = useState(false);
   const [diff, setDiff] = useState<ReplyDiff | null>(null);
-  const [wasCleared, setWasCleared] = useState(false);
+  const [restored, setRestored] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const abort = useRef<AbortController | null>(null);
   const inFlight = useRef(false); // blocks double clicks before React re-renders
   const session = useRef(0); // lets Clear discard a response that arrives late
   const [result, setResult] = useState<Analysis | null>(null);
@@ -119,6 +137,7 @@ export default function ReviewApp() {
   const [rows, setRows] = useState<ChecklistRow[]>([]);
   const [rowsDirty, setRowsDirty] = useState(false);
   const [copied, setCopied] = useState("");
+  const [undo, setUndo] = useState<null | { items: ReviewItem[]; messages: string[]; nearMisses: NearMiss[]; dropped: number; brief: string; briefDirty: boolean; rows: ChecklistRow[]; rowsDirty: boolean; resolved: string[] }>(null);
 
   const analysedText = messages[0] ?? "";
   const conflictsFor = (list: ReviewItem[], msgs: string[], done: string[]) => detectContradictions(msgs, list, done);
@@ -127,23 +146,42 @@ export default function ReviewApp() {
 
   useEffect(() => {
     try {
-      setWasCleared(sessionStorage.getItem(LEFT_KEY) === "1");
-      sessionStorage.removeItem(LEFT_KEY);
+      const d = JSON.parse(sessionStorage.getItem(SAVE_KEY) ?? "null");
+      const validType = d && (d.analysedType === "website" || d.analysedType === "general" || d.analysedType === "logo_branding");
+      if (
+        d &&
+        validType &&
+        typeof d.text === "string" &&
+        typeof d.brief === "string" &&
+        typeof d.dropped === "number" &&
+        AnalysisResponse.safeParse(d.result).success &&
+        Array.isArray(d.items) &&
+        Array.isArray(d.messages) &&
+        Array.isArray(d.rows) &&
+        Array.isArray(d.nearMisses) &&
+        Array.isArray(d.resolved)
+      ) {
+        setText(d.text); setProjectType(d.analysedType); setAnalysedType(d.analysedType); setResult(d.result);
+        setItems(d.items); setMessages(d.messages); setNearMisses(d.nearMisses); setDropped(d.dropped); setResolved(d.resolved);
+        setBrief(d.brief); setBriefDirty(Boolean(d.briefDirty)); setRows(d.rows); setRowsDirty(Boolean(d.rowsDirty));
+        setRestored(true);
+      }
     } catch {}
+    setHydrated(true);
   }, []);
   useEffect(() => {
-    if (!result) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    const mark = () => {
-      try { sessionStorage.setItem(LEFT_KEY, "1"); } catch {}
-    };
-    window.addEventListener("beforeunload", warn);
-    window.addEventListener("pagehide", mark);
-    return () => {
-      window.removeEventListener("beforeunload", warn);
-      window.removeEventListener("pagehide", mark);
-    };
-  }, [result]);
+    if (!hydrated) return;
+    try {
+      if (result) sessionStorage.setItem(SAVE_KEY, JSON.stringify({ text, analysedType, result, items, messages, nearMisses, dropped, resolved, brief, briefDirty, rows, rowsDirty }));
+      else sessionStorage.removeItem(SAVE_KEY);
+    } catch {}
+  }, [hydrated, text, analysedType, result, items, messages, nearMisses, dropped, resolved, brief, briefDirty, rows, rowsDirty]);
+  useEffect(() => {
+    if (!loading && !replyLoading) return;
+    setElapsed(0);
+    const t = setInterval(() => setElapsed((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [loading, replyLoading]);
 
   /** Rebuild the drafts from the items, leaving hand-edited ones alone. */
   function redraft(next: ReviewItem[], msgs: string[], done: string[], pt = analysedType, keepEdits = true) {
@@ -168,6 +206,8 @@ export default function ReviewApp() {
     setDiff(null);
     setReplyText("");
     setReplyError(null);
+    setUndo(null);
+    setRestored(false);
   }
 
   async function run(demo: boolean, value = text) {
@@ -178,9 +218,9 @@ export default function ReviewApp() {
     if (demo) setProjectType(pt);
     setLoading(true);
     setError(null);
-    setWasCleared(false);
+    abort.current = new AbortController();
     try {
-      const a = await requestAnalysis({ text: value, projectType: pt, demo });
+      const a = await requestAnalysis({ text: value, projectType: pt, demo }, abort.current.signal);
       if (mine !== session.current) return;
       const msgs = [value.trim()];
       clearReview();
@@ -210,10 +250,12 @@ export default function ReviewApp() {
     const mine = session.current;
     setReplyLoading(true);
     setReplyError(null);
+    abort.current = new AbortController();
     try {
-      const a = await requestAnalysis({ text: value, projectType: analysedType, demo, mode: "reply" });
+      const a = await requestAnalysis({ text: value, projectType: analysedType, demo, mode: "reply" }, abort.current.signal);
       if (mine !== session.current) return;
       const merged = applyReply(items, messages, value, a, analysedType, resolved);
+      setUndo({ items, messages, nearMisses, dropped, brief, briefDirty, rows, rowsDirty, resolved });
       setMessages(merged.messages);
       setNearMisses((n) => [...n, ...merged.diff.nearMisses]);
       setDropped((d) => d + a.rejected);
@@ -228,6 +270,14 @@ export default function ReviewApp() {
         setReplyLoading(false);
       }
     }
+  }
+
+  function undoReply() {
+    if (!undo) return;
+    setItems(undo.items); setMessages(undo.messages); setNearMisses(undo.nearMisses); setDropped(undo.dropped);
+    setBrief(undo.brief); setBriefDirty(undo.briefDirty); setRows(undo.rows); setRowsDirty(undo.rowsDirty); setResolved(undo.resolved);
+    setDiff(null);
+    setUndo(null);
   }
 
   // Review edits: only Confirmed <-> Unclear. Missing can never become Confirmed (no quote exists).
@@ -270,7 +320,6 @@ export default function ReviewApp() {
     w.document.write(buildPrintHtml({ items, rows, questions, conflicts, status, date: new Date().toLocaleDateString(), editedBrief: briefDirty ? brief : undefined }));
     w.document.close();
     w.focus();
-    setTimeout(() => w.print(), 250);
   }
 
   async function copy(label: string, value: string) {
@@ -291,6 +340,8 @@ export default function ReviewApp() {
     URL.revokeObjectURL(url);
   }
   function reset() {
+    if (result && !window.confirm("Clear this review? Your edits and replies will be lost.")) return;
+    abort.current?.abort();
     session.current++;
     inFlight.current = false;
     setLoading(false);
@@ -366,7 +417,7 @@ export default function ReviewApp() {
 
           <div className="flex items-center gap-3">
             <div className="hidden text-right sm:block">
-              <p className="text-xs font-semibold text-neutral-100">Stateless · No login</p>
+              <p className="text-xs font-semibold text-neutral-100">No database · No login</p>
               <p className="text-[11px] text-neutral-400">Sent to Google Gemini API</p>
             </div>
             <span
@@ -470,7 +521,7 @@ export default function ReviewApp() {
                     Client Request
                   </label>
                   <span className="text-[11px] text-neutral-400">
-                    Nothing is stored by this app. Avoid pasting confidential data.
+                    Sent to Google Gemini; saved only in this tab. Avoid pasting confidential data.
                   </span>
                 </div>
                 <textarea
@@ -478,6 +529,9 @@ export default function ReviewApp() {
                   value={text}
                   disabled={loading || replyLoading}
                   onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && text.trim().length >= 3 && text.length <= MAX_INPUT_CHARS) { e.preventDefault(); run(false); }
+                  }}
                   rows={home ? 3 : 5}
                   className={`w-full resize-y leading-relaxed text-neutral-100 placeholder:text-neutral-500 outline-none disabled:cursor-not-allowed disabled:opacity-60 ${home ? "bg-transparent px-2 py-1 text-base" : "rounded-2xl border border-white/10 bg-[#111111] p-4 text-sm transition focus:border-[#C9F269]/70"}`}
                   placeholder="Paste the client's vague message here (email, WhatsApp, or DM)…"
@@ -487,9 +541,9 @@ export default function ReviewApp() {
                     {text.length > MAX_INPUT_CHARS ? `Too long. Keep it under ${MAX_INPUT_CHARS} characters.` : "Type or paste the client's message to analyse it."}
                   </p>
                 )}
-                {wasCleared && (
+                {restored && (
                   <p role="status" className="mt-2 text-xs text-[#F4B870]">
-                    The page was reloaded, so your last review is gone: nothing is saved. Paste the messages again.
+                    Review restored after a reload. It is kept in this tab only; Clear removes it.
                   </p>
                 )}
                 <div className="mt-4 flex flex-wrap items-center gap-2.5">
@@ -556,7 +610,7 @@ export default function ReviewApp() {
                       </button>
                     ))}
                   </div>
-                  <p className="text-center text-[11px] text-neutral-500">Text is sent to Google Gemini. Nothing is stored by this app.</p>
+                  <p className="text-center text-[11px] text-neutral-500">Text is sent to Google Gemini. This app saves it only in this tab.</p>
                 </>
               )}
             </section>
@@ -572,7 +626,11 @@ export default function ReviewApp() {
             )}
             {loading && (
               <div className="rounded-[24px] border border-white/10 bg-[#181818] px-6 py-5 text-sm text-[#C9F269]" aria-live="polite">
-                Extracting requirements and verifying every quote deterministically…
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{elapsed < 4 ? "Extracting requirements…" : elapsed < 12 ? "Checking every quote against the text…" : "The AI service is slow. Still trying…"} ({elapsed}s)</span>
+                  <button type="button" onClick={() => abort.current?.abort()} className="rounded-full border border-white/20 px-3 py-1 text-xs text-neutral-200">Cancel</button>
+                </div>
+                <progress aria-label="Analysis in progress" className="mt-3 h-1 w-full" />
               </div>
             )}
 
@@ -689,6 +747,11 @@ export default function ReviewApp() {
                   <NearMisses list={nearMisses} />
                 </section>
 
+                {undo && !replyLoading && (
+                  <button type="button" onClick={undoReply} className="rounded-full border border-white/20 px-4 py-2 text-xs text-neutral-200 hover:border-[#C9F269]/60">
+                    Undo last reply
+                  </button>
+                )}
                 <ReplyPanel
                   value={replyText}
                   onChange={setReplyText}
@@ -728,7 +791,7 @@ export default function ReviewApp() {
                               )}
                             </div>
                             {i.quote && (
-                              <blockquote className="rounded-xl border-l-2 border-white/25 bg-white/[0.03] px-3 py-2 text-xs leading-relaxed text-neutral-200">
+                              <blockquote className="rounded-xl border-l-2 border-white/25 bg-white/[0.03] break-words px-3 py-2 text-xs leading-relaxed text-neutral-200">
                                 “{i.quote}”
                               </blockquote>
                             )}
@@ -795,7 +858,7 @@ export default function ReviewApp() {
                           className="rounded-full border border-white/15 px-3 py-1 text-neutral-300 transition hover:border-white/30 hover:text-white"
                           onClick={downloadPdf}
                         >
-                          Download PDF
+                          Preview / PDF
                         </button>
                         <button
                           className="rounded-full bg-[#C9F269] px-3.5 py-1 font-semibold text-[#0A0A0A] transition hover:bg-[#d8fa88]"
@@ -805,7 +868,11 @@ export default function ReviewApp() {
                         </button>
                       </div>
                     </div>
+                    {briefDirty && brief !== buildBrief(items, analysedType, conflicts) && (
+                      <p role="status" className="mb-2 text-xs text-[#F4B870]">You edited this brief. Later item changes are not in it until you use “Sync from items” (replaces your edits).</p>
+                    )}
                     <textarea
+                      aria-label="Draft brief"
                       value={brief}
                       onChange={(e) => {
                         setBrief(e.target.value);
@@ -856,7 +923,7 @@ export default function ReviewApp() {
                               setRows(rows.map((x, j) => (j === idx ? { ...x, confirmed: e.target.checked } : x)));
                               setRowsDirty(true);
                             }}
-                            aria-label="Done"
+                            aria-label={`Done: ${r.text}`}
                             className="h-4 w-4 shrink-0 accent-[#C9F269]"
                           />
                           <textarea
@@ -891,7 +958,7 @@ export default function ReviewApp() {
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="font-display text-xl font-bold uppercase tracking-wide text-white">
-                        Questions for the Client ({questions.length})
+                        Questions for the Client ({questions.length}, {questions.filter((q) => q.priority === "Blocking").length} blocking)
                       </h2>
                       <p className="text-xs text-neutral-400">Priority-ordered and quoting the client&apos;s own wording.</p>
                     </div>

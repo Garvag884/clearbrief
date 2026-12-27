@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { analyze } from "@/lib/analyze";
 import { demoCandidatesFor } from "@/lib/demo";
 import { ExtractError, extractCandidates } from "@/lib/llm";
+import { withRules } from "@/lib/rules";
 import { AnalyzeRequest } from "@/lib/schema";
 import { randomUUID } from "node:crypto";
 
@@ -93,7 +94,7 @@ export async function POST(req: Request) {
     if (canned) {
       return NextResponse.json(await analyze(text, projectType, async () => canned, true));
     }
-    return NextResponse.json(await analyze(text, projectType, (t, p) => extractCandidates(t, p, mode)));
+    return NextResponse.json(await analyze(text, projectType, withRules((t, p) => extractCandidates(t, p, mode, req.signal))));
   } catch (e) {
     if (e instanceof ExtractError) {
       const status = e.code === "config" ? 503 : e.code === "timeout" ? 504 : e.code === "rate_limited" ? 429 : 502;

@@ -18,10 +18,10 @@ const RETRY_WAITS_MS = [700, 1800]; // two quick retries; failures return fast s
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Retries only transient HTTP statuses. Timeouts, bad JSON and schema errors are never retried here. */
-async function post(url: string, headers: Record<string, string>, body: unknown, deadline: number): Promise<unknown> {
+async function post(url: string, headers: Record<string, string>, body: unknown, deadline: number, signal?: AbortSignal): Promise<unknown> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await postOnce(url, headers, body, deadline);
+      return await postOnce(url, headers, body, deadline, signal);
     } catch (e) {
       const status = e instanceof ExtractError ? e.status : undefined;
       if (status && RETRY_STATUS.has(status) && attempt < RETRY_WAITS_MS.length && Date.now() + RETRY_WAITS_MS[attempt] < deadline) {
@@ -36,10 +36,13 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
   }
 }
 
-async function postOnce(url: string, headers: Record<string, string>, body: unknown, deadline: number): Promise<unknown> {
+async function postOnce(url: string, headers: Record<string, string>, body: unknown, deadline: number, signal?: AbortSignal): Promise<unknown> {
+  if (signal?.aborted) throw new ExtractError("timeout", "The request was cancelled.");
   const left = deadline - Date.now();
   if (left <= 0) throw new ExtractError("timeout", "The AI provider timed out.");
   const ctrl = new AbortController();
+  const cancel = () => ctrl.abort();
+  signal?.addEventListener("abort", cancel);
   const timer = setTimeout(() => ctrl.abort(), Math.min(TIMEOUT_MS, left));
   try {
     const res = await fetch(url, { method: "POST", signal: ctrl.signal, headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
@@ -52,13 +55,15 @@ async function postOnce(url: string, headers: Record<string, string>, body: unkn
     throw new ExtractError("upstream", "Could not reach the AI provider.");
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
   }
 }
 
-async function callGemini(text: string, projectType: ProjectTypeT, deadline: number, mode?: Mode): Promise<string> {
+async function callGemini(text: string, projectType: ProjectTypeT, deadline: number, mode?: Mode, signal?: AbortSignal): Promise<string> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new ExtractError("config", "The AI provider is not configured on this server.");
-  const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+  if (!/^[\w.-]+$/.test(model)) throw new ExtractError("config", "GEMINI_MODEL is not a valid model name.");
   const data = (await post(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
     { "x-goog-api-key": key },
@@ -68,11 +73,12 @@ async function callGemini(text: string, projectType: ProjectTypeT, deadline: num
       generationConfig: { temperature: 0, responseMimeType: "application/json", maxOutputTokens: 2048 },
     },
     deadline,
+    signal,
   )) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
   return (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
 }
 
-async function callAnthropic(text: string, projectType: ProjectTypeT, deadline: number, mode?: Mode): Promise<string> {
+async function callAnthropic(text: string, projectType: ProjectTypeT, deadline: number, mode?: Mode, signal?: AbortSignal): Promise<string> {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new ExtractError("config", "The AI provider is not configured on this server.");
   const data = (await post(
@@ -86,13 +92,14 @@ async function callAnthropic(text: string, projectType: ProjectTypeT, deadline: 
       messages: [{ role: "user", content: userPrompt(text, projectType, mode) }],
     },
     deadline,
+    signal,
   )) as { content?: Array<{ type: string; text?: string }> };
   return (data.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
 }
 
 /** LLM_PROVIDER=gemini (default, free tier) | anthropic (paid). Output is untrusted either way. */
-function callOnce(text: string, projectType: ProjectTypeT, deadline: number, mode?: Mode): Promise<string> {
-  return process.env.LLM_PROVIDER === "anthropic" ? callAnthropic(text, projectType, deadline, mode) : callGemini(text, projectType, deadline, mode);
+function callOnce(text: string, projectType: ProjectTypeT, deadline: number, mode?: Mode, signal?: AbortSignal): Promise<string> {
+  return process.env.LLM_PROVIDER === "anthropic" ? callAnthropic(text, projectType, deadline, mode, signal) : callGemini(text, projectType, deadline, mode, signal);
 }
 
 export function parseCandidates(raw: string): CandidateT[] {
@@ -118,12 +125,12 @@ export function parseCandidates(raw: string): CandidateT[] {
 }
 
 /** Calls the model; on invalid output retries ONCE, then fails with a recoverable error. */
-export async function extractCandidates(text: string, projectType: ProjectTypeT, mode?: Mode): Promise<CandidateT[]> {
+export async function extractCandidates(text: string, projectType: ProjectTypeT, mode?: Mode, signal?: AbortSignal): Promise<CandidateT[]> {
   let lastErr: unknown;
   const deadline = Date.now() + BUDGET_MS;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      return parseCandidates(await callOnce(text, projectType, deadline, mode));
+      return parseCandidates(await callOnce(text, projectType, deadline, mode, signal));
     } catch (e) {
       lastErr = e;
       if (!(e instanceof ExtractError) || e.code !== "invalid") throw e;

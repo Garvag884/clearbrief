@@ -1,5 +1,6 @@
 import { checklistFor, EXACT_CATEGORIES } from "./checklist";
-import { hedgeFlags } from "./classify";
+import { applyCorrections } from "./contradictions";
+import { clauseWindow, hedgeFlags } from "./classify";
 import type { Analysis, CandidateT, Category, MissingCategory, NearMiss, Priority, ProjectTypeT, ReviewItem } from "./schema";
 import { normalizePlain } from "./normalize";
 import { nearMiss, verifyQuote } from "./verify";
@@ -32,12 +33,12 @@ const AMOUNT = /[\d०-९]|\b(one|two|three|four|five|six|seven|eight|nine|ten|
 const isExact = (category: Category, quote: string) => (category === "launch_date" ? CALENDAR_DATE : AMOUNT).test(quote);
 const CATEGORY_EVIDENCE: Partial<Record<Category, RegExp>> = {
   deliverable: /\b(website|site|web ?page|landing|portfolio|app|logo|brand|identity|mark|shop|store|blog|portal|platform|storefront|ecommerce|e-commerce|redesign|build|develop|banana|banani|banwana|banwani)\b|वेबसाइट|साइट|लोगो|ब्रांड|ऐप/i,
-  business_context: /\b(run|own|bakery|cafe|restaurant|shop|store|dukaan|dukan|vyapar|karobar|studio|agency|clinic|gym|brand|startup|business|company|coach|tutor|salon|hotel|freelanc|e-?commerce|b2b|b2c|saas|audience|customers?|clients?|grahak|sneakers?|jewel|cloth|food|fitness|edtech|fintech|real ?estate|sell|make|offer|serve|founder|dentist|school|academy|chalata|chalate|chalati)\b|बेकरी|दुकान|बिजनेस|कंपनी|स्टार्टअप|क्लीनिक|सैलून|ब्रांड|ग्राहक|कैफे|रेस्टोरेंट/i,
+  business_context: /\b(run|own|bakery|cafe|restaurant|shop|store|dukaan|dukan|vyapar|karobar|studio|agency|clinic|gym|brand|startup|business|company|coach|coaching|class(?:es)?|tuition|tutor|salon|hotel|freelanc|e-?commerce|b2b|b2c|saas|tool|product|audience|customers?|clients?|grahak|sneakers?|jewel|cloth|food|fitness|edtech|fintech|real ?estate|sell|make|offer|serve|founder|dentist|school|academy|photographer|wedding|boutique|ngo|trust|charity|non-?profit|chalata|chalate|chalati)\b|बेकरी|दुकान|बिजनेस|कंपनी|स्टार्टअप|क्लीनिक|सैलून|ब्रांड|ग्राहक|कैफे|रेस्टोरेंट/i,
   launch_date: /\d|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*|\b(mon|tues|wednes|thurs|fri|satur|sun)day|today|tomorrow|tak|mahine|hafte|week|month|year|day|deadline|launch|live|before|by|until|till|diwali|eid|holi|christmas|festival|season|asap|soon|jaldi|jald|quarter|जल्दी|तारीख|महीने|हफ्ते/i,
   budget: /\d|₹|\$|\brs\b|\binr\b|usd|rupee|rupaye?|dollar|lakh|crore|hazaa?r|budget|kharcha?|\bpaisa\b|\bpaise\b|\bk\b|pay|price|cost|afford|spend|बजट|रुपये|खर्च|लाख|हजार/i,
   payment: /upi|card|paypal|stripe|razorpay|paytm|gpay|cash|\bcod\b|net ?banking|wallet|bank|pay|credit|debit|bhugtan|पेमेंट|यूपीआई|कार्ड|कैश/i,
   online_ordering: /order|book|checkout|cart|shop|store|buy|sell|kharid|bikri|mangwana|donat|reserv|appointment|payment|subscri|commerce|purchase|ऑर्डर|बुकिंग|कार्ट|शॉप/i,
-  design_style: /\b(modern|clean|simple|minimal|bold|dark|light|classic|luxury|premium|elegant|sleek|professional|playful|fun|cute|vintage|retro|corporate|creative|attractive|beautiful|nice|cool|good|look|feel|style|design|theme|vibes?|aesthetic|reference|inspired|dope|fire|lit|mid|accha|acha|badiya|badhiya|sundar|sunder|mast|saaf)\b|आधुनिक|मॉडर्न|सिंपल|सुंदर|अच्छा|बढ़िया|स्टाइल|डिजाइन|प्रोफेशनल/i,
+  design_style: /\b(modern|clean|simple|minimal|bold|dark|light|classic|luxury|premium|elegant|sleek|professional|playful|fun|cute|vintage|retro|corporate|creative|attractive|beautiful|nice|cool|good|look|feel|style|design|theme|vibes?|aesthetic|reference|inspired|warm|earthy|vibrant|pastel|bright|neutral|matte|glossy|colou?rs?|browns?|greens?|blues?|reds?|dope|fire|lit|mid|accha|acha|badiya|badhiya|sundar|sunder|mast|saaf)\b|आधुनिक|मॉडर्न|सिंपल|सुंदर|अच्छा|बढ़िया|स्टाइल|डिजाइन|प्रोफेशनल/i,
   pages: /\b(pages?|sections?|home|about|contact|menu|gallery|blog|faq|pricing|services?|portfolio|products?|checkout|login|signup|dashboard|forms?|features?|tabs?|screens?|hero|footer|header|shop|panne|sampark)\b|पेज|सेक्शन|होम|कांटेक्ट|मेन्यू|गैलरी|ब्लॉग/i,
   // Require an actual actor + provision/creation action or explicit possession of named assets.
   // Merely mentioning “client”, “we”, or an unrelated verb is not evidence of content ownership.
@@ -47,8 +48,12 @@ const CATEGORY_EVIDENCE: Partial<Record<Category, RegExp>> = {
   colour_type: /\b(colou?rs?|palette|hex|rgb|fonts?|typeface|typography|serif|sans|pastel|bright|dark|light|neon|monochrome|black|white|blue|red|green|yellow|gold|pink|purple|orange|brown|gr[ae]y|teal|navy|rang|kala|safed|neela|laal|hara|peela|gulabi)\b|रंग|कलर|फ़ॉन्ट|फॉन्ट/i,
   revisions: /revision|round|change|iteration|edit|option|badlav|badlaav|sudhar|बदलाव|रिवीजन/i,
   // Match whole words and meaningful usage/ownership phrases, not substrings such as “use” in “because”.
-  usage_rights: /\b(?:usage rights?|rights?\s+(?:for|to)|own(?:ership)?|owned|license|licensing|trademark|commercial use|personal use|for use|will use|used on|use it on|use the logo|print|website|web|social media|instagram|merchandise|packaging|signage|business cards?|menus?)\b/i,
+  usage_rights: /\b(?:usage rights?|rights?\s+(?:for|to)|own(?:ership)?|owned|license|licensing|trademark|commercial use|personal use|for use|will use|used on|use it on|use the logo|print|website|web|social media|instagram|merchandise|packaging|signage|signboards?|business cards?|menus?|cups?|mugs?|shirts?|t-?shirts?|banners?|posters?|flyers?|brochures?|labels?|stickers?|bags?|boxes?)\b/i,
 };
+
+// "E-commerce site for sneakers" names the product to build, not who the client is.
+const IDENTIFIES = /\b(?:i|i'm|we|we're|my|our|hum|hamara|hamari|humari|humara|mera|meri|apni|apna|called|business|company|brand|clinic|gym|cafe|restaurant|bakery|studio|agency|school|academy|boutique|salon|startup|ngo|hotel|coaching|photographer|customers?|audience)\b|मेरा|मेरी|हमारा|हमारी|अपनी|अपना/i;
+const productOnly = (clause: string) => /\b(?:site|website|app|shop|store|landing page)\b/i.test(clause) && !IDENTIFIES.test(clause);
 
 const ORDER = { confirmed: 0, unclear: 1, missing: 2 } as const;
 const PRIO = { Blocking: 0, Important: 1, Conditional: 2 } as const;
@@ -77,6 +82,7 @@ export function buildAnalysis(
       if (near) nearMisses.push({ category: c.category, label: c.label, proposed: c.quote, closest: near.text });
       continue;
     }
+    if (c.category === "business_context" && productOnly(clauseWindow(text, v.start, v.end))) continue;
     const key = `${c.category}:${v.start}:${v.end}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -112,7 +118,7 @@ export function buildAnalysis(
     });
   }
 
-  return { items: computeGaps(items, projectType), rejected, demo, nearMisses };
+  return { items: computeGaps(applyCorrections([text], items), projectType), rejected, demo, nearMisses };
 }
 
 /** Recomputes every Missing item from the evidence-backed items, then sorts. Safe to call again after edits or replies. */

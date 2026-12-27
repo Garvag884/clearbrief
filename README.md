@@ -30,7 +30,7 @@ You paste one client message. ClearBrief sorts every requirement into three stat
 From that review it produces, all editable and copyable:
 
 1. an **original-text view** with the quoted evidence highlighted
-2. a **draft brief** (open items say "To be confirmed"), with Copy as Markdown, Download .md and Download PDF
+2. a **draft brief** (open items say "To be confirmed"), with Copy as Markdown, Download .md and Preview / PDF
 3. a **deliverables checklist**
 4. **prioritised client questions** you can paste into WhatsApp or email
 
@@ -38,10 +38,10 @@ From that review it produces, all editable and copyable:
 
 - **Near-miss warnings.** An AI quote that fails the exact check but closely resembles a sentence is shown as "Quote not exact — check original wording", with the real wording. It is never evidence and never Confirmed.
 - **Hinglish hedges.** "shayad", "lagbhag", "dekh lenge", "pata nahi" and others force Unclear. "tak" counts only for budgets ("Friday tak" is a firm date), and "sab kuch", "bahut kuch" and "kuch nahi" are not flagged.
-- **Contradictions.** Code compares budgets, dates and timing, and wanted-vs-declined ordering or booking, across sentences and replies. A firm reply that settles earlier vague wording is not a conflict. You pick the current statement with "Keep this one".
+- **Contradictions.** Code compares budgets, dates and timing, and page counts, colour and style preferences, deliverables, and wanted-vs-declined ordering or booking, across sentences and replies. An explicit correction ("Actually", "Sorry", "instead") replaces the earlier value. A firm reply that settles earlier vague wording is not a conflict. You pick the current statement with "Keep this one".
 - **Client replies.** Paste a reply to update the review. Open items close only on an exact, unhedged quote; Confirmed items are never overwritten. A before/after summary shows what changed.
 - **Readiness cue.** "Not ready to quote" while a Blocking topic is Missing or only Unclear, or a contradiction is open. "Ready for preliminary estimate" when only Important details are outstanding (they are listed). "Ready for final quote" when none are.
-- **PDF export.** "Download PDF" opens a clean white print view; choose "Save as PDF" in the print dialog. Allow pop-ups if the browser blocks it. It includes the reviewed evidence, conflicts, checklist and questions, plus your hand-edited brief if you changed it.
+- **PDF export.** "Preview / PDF" opens a clean white preview; its button opens the print dialog, where you choose "Save as PDF". Allow pop-ups if the browser blocks it. It includes the reviewed evidence, conflicts, checklist and questions, plus your hand-edited brief if you changed it.
 - **Logo & Branding** project type.
 
 Nothing is sent anywhere automatically. The freelancer always has the final say.
@@ -96,7 +96,7 @@ The model is also told to treat the pasted text as data and ignore any instructi
 
 ## Tech stack
 
-Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, Zod, Vitest. AI: Google Gemini through its REST API (free tier). Anthropic is supported as an optional provider. Hosting: Vercel (free). Stateless: nothing is stored.
+Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, Zod, Vitest. AI: Google Gemini through its REST API (free tier). Anthropic is supported as an optional provider. Hosting: Vercel (free). No database.
 
 ## Project layout
 
@@ -106,6 +106,7 @@ src/lib/schema.ts              Zod schemas, statuses, categories, limits
 src/lib/normalize.ts           text normalisation with offset map
 src/lib/verify.ts              verifyQuote: deterministic quote check
 src/lib/classify.ts            hedge and vague-word detection
+src/lib/rules.ts               rule backstop for requirements the model drops
 src/lib/analyze.ts             pipeline, guards, Missing gaps
 src/lib/checklist.ts           project-type checklists and priorities
 src/lib/outputs.ts             brief, checklist and question templates
@@ -177,37 +178,39 @@ Import the GitHub repo into Vercel (Hobby plan), set `GEMINI_API_KEY` and `GEMIN
 
 ## Tests
 
-`npm test` runs 154+ unit tests covering the quote verifier and near misses, English, Gen Z, romanised Hinglish and Devanagari Hindi hedges (with false positives), contradictions, reply merging, readiness, the Logo & Branding checklist, the guards, prompt injection, printable-page escaping, input limits, provider retries, negation scope, calendar-date checks, edited PDF export and rate-limiter failures. No key or network is needed.
+`npm test` runs 189 unit tests covering the quote verifier and near misses, English, Gen Z, romanised Hinglish and Devanagari Hindi hedges (with false positives), contradictions, reply merging, readiness, the Logo & Branding checklist, the guards, prompt injection, printable-page escaping, input limits, provider retries, negation scope, calendar-date checks, edited PDF export and rate-limiter failures. No key or network is needed.
 
 ## Evaluation (20 labelled samples)
 
-`eval/samples.json` holds 20 labelled requests: I wrote and labelled S1 to S10 by hand; S11 to S20 were drafted with Claude in Round 3. **The 20-sample set has not been run against the real model yet**; the figures below are from the earlier 10-sample set (S1 to S10). The added samples cover Hinglish, Gen Z wording, Logo & Branding, contradictions and a non-request. The original ten include clear requests, hedged language, vague words, minimal input, and a prompt-injection attempt. For each of 12 categories the eval compares the expected status with the actual one, using the real model.
+`eval/samples.json` holds 20 labelled requests: S1 to S10 written and labelled by hand, and S11 to S20 drafted in Round 3 covering Hinglish, Gen Z wording, Logo & Branding, contradictions, and a non-request. For each of 12 categories the eval compares the expected status with the actual one, using `gemini-3.5-flash-lite`.
 
 Metrics: category accuracy, **false-Confirmed** (an item marked Confirmed that should not be), blocking-gap recall, and pipeline errors.
 
 Results are in `eval/FAILURE_LOG.md`. Earlier runs are kept in `eval/FAILURE_LOG_run*.md`. The history, stated plainly:
 
-- **Run 1 (Dec 20):** accuracy 0.88, 1 false-Confirmed, blocking recall 0.917, 1 pipeline error (invalid model output).
-- **A bug found:** my own guard required Confirmed quotes to be 8 or more characters. The prompt asks for the shortest span, so the model returned quotes like "website", "UPI" and "3 March", which my guard wrongly demoted. I replaced it with a word-boundary rule and added tests.
-- **Label corrections after run 1:** S4 `launch_date` ("next month" states timing, the same rule as "before Diwali" in S1) and S6 `content_owner` ("logo but no photos" is only partial). Both are marked "RELABELLED" in `eval/samples.json`.
-- **Provider outages:** several runs had samples fail with HTTP 503 from Gemini (overloaded). These are listed in the logs as provider errors, not model errors. The runner now retries transient errors, and the app does too.
-- **Latest run (9 of 10 samples scored):** accuracy 0.972, blocking-gap recall 1, quotes rejected 0.
+- **Round 2 Run 1 (Dec 20, 10 samples):** accuracy 0.88, 1 false-Confirmed, blocking recall 0.917, 1 pipeline error (invalid model output).
+- **Round 2 final (Dec 22, 9 of 10 scored):** accuracy 0.972, blocking-gap recall 1, quotes rejected 0.
+- **Round 3 latest real run (Dec 27, 20 of 20 scored):** accuracy 0.942, **1 false-Confirmed (S8)**, blocking-gap recall 1.0, 0 pipeline errors, 0 quotes rejected.
 
-Remaining failures, not hidden:
+Failures in that run, with the change made afterwards. **These changes are covered by offline tests but have not been re-run against the real model**, so the figures above are the measured ones.
 
-| Sample | Result | Honest note |
+| Sample | Result in the run | Change since |
 |---|---|---|
-| S1 | `launch_date` Unclear, expected Confirmed | The model treated "I'd like it live before Diwali" as a wish. This is the safe direction. |
-| S4 | pipeline error | The model returned invalid JSON twice, so the schema check rejected it. A genuine failure. Errors now name the failing field. |
-| S7 | `online_ordering` missing, expected Confirmed | "Want an online shop" was treated as the deliverable only. My label is debatable. |
-| S8 | `business_context` Confirmed, expected Missing | "E-commerce site for sneakers" does describe the business. My label is debatable. |
+| S3 | deliverable, design_style, budget missing | Rule backstop and prompt examples |
+| S4 | design_style missing | Rule backstop for "colours should be" |
+| S5 | deliverable, business_context, launch date missing | Rule backstop and prompt examples |
+| S7 | deliverable, business_context, ordering, hosting missing | Rule backstop and prompt examples |
+| S8 | business_context wrongly Confirmed | A product category no longer counts as business context |
+| S8 | online_ordering Unclear, expected Confirmed | Not changed (safe direction) |
 
-With only 10 scored samples written by one person, these numbers are a signal, not a benchmark.
+S17 and S20 were relabelled on Dec 27: an explicit correction ("Actually", "Sorry") now replaces the earlier value instead of counting as a contradiction. Release goal: zero false-Confirmed; `npm run eval` exits with an error otherwise.
+
+With 20 samples written in-project, these numbers are a signal, not a benchmark.
 
 ## Privacy and AI disclosure
 
 - The pasted text is sent to **Google Gemini** (free tier) for extraction. Google's free tier may use inputs to improve its products, so **do not paste confidential data**. The app says this on screen.
-- This app does not store or log the pasted text. It is stateless.
+- The server does not store or log the pasted text. The browser keeps the current review in this tab (sessionStorage) so a refresh does not lose it; Clear or closing the tab removes it.
 - API keys stay on the server and are never sent to the browser.
 - AI use during development: Claude and Gemini helped with code and documents. All decisions and review are mine. Details are in `DISCLOSURES.md`.
 - Libraries: Next.js, React, TypeScript, Tailwind CSS, Zod, Vitest, tsx (all open source).
@@ -217,15 +220,15 @@ With only 10 scored samples written by one person, these numbers are a signal, n
 - English, romanised Hinglish and Devanagari Hindi. Hedge lists are finite, so unlisted wording can slip through. Devanagari digits in budgets and Hindi feature conflicts are not detected.
 - Negation is matched by clause, not full grammar. Unusual sentence structures can be misread.
 - An exact launch date needs a day and a month (or a full numeric date).
-- Contradiction detection is pattern-based. It misses relative dates ("by Friday", "next month"), number words and other topics such as colours. It can flag two amounts that refer to different things. Two dates inside one sentence are not compared.
+- Contradiction detection is pattern-based. It misses relative dates ("by Friday", "next month"), and contradictions outside budgets, dates, pages, colours, styles, deliverables and ordering. It can flag two amounts that refer to different things. Two dates inside one sentence are not compared.
 - A reply is read on its own, so a bare "yes" confirms nothing.
-- The review lives in the browser tab. A refresh clears it.
+- The review is kept in one browser tab only; there is no account or history. Undo covers the latest reply only.
 - Rate limit: 10 requests a minute per IP. Production uses a shared Upstash Redis sliding window and returns 503 if it is missing or unreachable. The in-memory limiter is for local development only.
 - The free Gemini quota is shared and can run out or return 503 at busy times. The app retries and then says so.
 
 ## Roadmap
 
-- Run the 20-sample evaluation and publish the failures.
+- Re-run the 20-sample evaluation after the Dec 27 extraction changes.
 - Devanagari digits and Hindi feature contradictions.
 - Broader hedge and negation coverage, driven by real failure cases.
 - Client approval flow and version history (optional future additions).

@@ -63,7 +63,8 @@ describe("Hinglish hedges", () => {
 describe("contradictions", () => {
   const kinds = (...m: string[]) => detectContradictions(m).map((x) => x.kind);
   it("finds different budgets, within one message or across replies", () => {
-    expect(kinds("Budget is 40k. Actually our budget is 60,000 rupees.")).toEqual(["budget"]);
+    expect(kinds("Budget is 40k. Our budget is 60,000 rupees.")).toEqual(["budget"]);
+    expect(kinds("Budget is 40k. Actually our budget is 60,000 rupees.")).toEqual([]); // explicit correction
     expect(kinds("Budget is ₹40,000.", "Budget is 1 lakh.")).toEqual(["budget"]);
   });
   it("accepts equal amounts and ranges", () => {

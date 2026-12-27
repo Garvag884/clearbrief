@@ -57,7 +57,7 @@ describe("conflicting dates across replies", () => {
 describe("edited PDF export", () => {
   it("keeps evidence and conflicts next to the edited brief", () => {
     const html = buildPrintHtml({ items: [], rows: [], questions: [], status: "s", date: "d", editedBrief: "mine", conflicts: [{ id: "c", kind: "date", message: "Conflicting timing", categories: ["launch_date"], a: { source: 0, quote: "3 March", start: 0, end: 7 }, b: { source: 1, quote: "10 April", start: 0, end: 8 } }] });
-    for (const part of ["mine", "Conflicts to resolve", "Confirmed scope", "To be confirmed"]) expect(html).toContain(part);
+    for (const part of ["mine", "Conflicts to resolve", "Confirmed scope", "Unclear:"]) expect(html).toContain(part);
     expect(html.match(/Conflicts to resolve/g)).toHaveLength(1);
   });
 });

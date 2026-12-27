@@ -4,7 +4,7 @@ import type { Category, ReviewItem } from "./schema";
 export interface Span { source: number; quote: string; start: number; end: number }
 export interface Contradiction {
   id: string;
-  kind: "budget" | "date" | "feature";
+  kind: "budget" | "date" | "feature" | "pages" | "design" | "deliverable";
   message: string;
   categories: Category[];
   a: Span; // earlier statement
@@ -39,6 +39,18 @@ const NEG_BEFORE = /(?:\bno\b|\bnot\b|\bwithout\b|don'?t (?:need|want)|do not (?
 const NEG_AFTER = /^\s*(?:\w+\s)?(?:is\s)?(?:nahi|nahin|not (?:needed|required|wanted))/i;
 const UNDECIDED = /not sure|unsure|not decided|haven'?t decided|pata nahi|maloom nahi|malum nahi|tay nahi|soch rahe/i;
 
+// A later, firm sentence that says it is a correction replaces the earlier one instead of conflicting with it.
+const CORRECTION = /^\W*(?:(?:hi|hey|also|oh)[, ]+)?(?:actually|sorry|correction|scratch that|ignore that|change of plan|update:)|\binstead\b|\bchanged? (?:it|that|the [\w ]+?) to\b/i;
+const NUMBERS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+const PAGES = /\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)[ -]?pages?\b/gi;
+const COLOURS = /\b(?:black|white|blue|red|green|yellow|gold|pink|purple|orange|brown|gr[ae]y|teal|navy)s?\b/gi;
+const STYLES: Array<[string, RegExp, RegExp]> = [
+  ["theme", /\bdark (?:theme|mode|design)\b/i, /\blight (?:theme|mode|design)\b/i],
+  ["amount of detail", /\bminimal(?:ist)?\b/i, /\b(?:flashy|busy|elaborate|heavily decorated)\b/i],
+  ["era", /\bmodern\b/i, /\b(?:vintage|retro|old[- ]school)\b/i],
+];
+const DELIVERABLES: Array<[string, RegExp]> = [["a mobile app", /\b(?:mobile |android |ios )?app\b/i], ["a website", /\bweb ?site\b/i], ["a logo", /\blogo\b/i]];
+
 /** Key for a statement the reviewer has rejected, so it cannot reopen a conflict. */
 export const spanKey = (kind: Contradiction["kind"], s: Span) => `${kind}:${s.source}.${s.start}`;
 
@@ -65,7 +77,25 @@ const overlaps = (i: ReviewItem, s: Span, cats: Category[]) =>
  * A firm later reply that settles earlier hedged wording is a clarification, not a conflict.
  */
 export function detectContradictions(messages: string[], items: ReviewItem[] = [], ignored: string[] = []): Contradiction[] {
+  return scan(messages, items, ignored).conflicts;
+}
+
+/** Earlier items the client explicitly corrected are removed if the new value was extracted, otherwise demoted. */
+export function applyCorrections(messages: string[], items: ReviewItem[]): ReviewItem[] {
+  let out = items;
+  for (const c of scan(messages, items, []).replaced) {
+    const old = (i: ReviewItem) => overlaps(i, c.a, c.categories) && !overlaps(i, c.b, c.categories);
+    const settled = out.some((i) => i.status === "confirmed" && overlaps(i, c.b, c.categories));
+    out = settled
+      ? out.filter((i) => !old(i))
+      : out.map((i): ReviewItem => (old(i) ? { ...i, status: "unclear", note: `The client corrected this later: “${c.b.quote}”.`, flags: ["corrected"] } : i));
+  }
+  return out;
+}
+
+function scan(messages: string[], items: ReviewItem[], ignored: string[]) {
   const money: Mention[] = [], dates: Mention[] = [], features: Mention[] = [];
+  const pages: Mention[] = [], colours: Mention[] = [], styles: Mention[] = [], things: Mention[] = [];
 
   messages.forEach((text, source) => {
     for (const span of sentences(text, source)) {
@@ -106,6 +136,28 @@ export function detectContradictions(messages: string[], items: ReviewItem[] = [
         }
       }
 
+      for (const m of s.matchAll(PAGES)) {
+        const n = NUMBERS.indexOf(m[1].toLowerCase()) + 1 || Number(m[1]);
+        pages.push({ ...at(m.index, m[0].length), key: String(n) });
+      }
+      const hues = /colou?r|theme|palette/i.test(s) && !/\b(?:no|not|don'?t|avoid)\b/i.test(s) ? [...s.matchAll(COLOURS)] : [];
+      if (hues.length) colours.push({ ...at(hues[0].index, hues[0][0].length), key: hues.map((m) => m[0].toLowerCase().replace(/s$/, "")).join(",") });
+      for (const [name, one, other] of STYLES) {
+        for (const [side, re] of [["a", one], ["b", other]] as const) {
+          const m = s.match(re);
+          if (m && !NEG_BEFORE.test(s.slice(0, m.index))) styles.push({ ...at(m.index!, m[0].length), key: `${name}:${side}` });
+        }
+      }
+      for (const clause of s.split(/[,;]|\bbut\b/i)) {
+        for (const [name, re] of DELIVERABLES) {
+          const m = clause.match(re);
+          if (!m) continue;
+          const before = clause.slice(0, m.index).replace(/’/g, "'");
+          const negated = /(?:(?:don'?t|do not|no longer) (?:need|want)\s+(?:an?\s+|the\s+)?|^\s*no\s+)$/i.test(before);
+          if (negated || /\b(?:need|want|build|make)\b/i.test(before)) things.push({ ...at(s.indexOf(clause) + m.index!, m[0].length), key: name, negated });
+        }
+      }
+
       for (const clause of s.replace(/’/g, "'").matchAll(/(?:(?!\bbut\b|\blekin\b)[^,;])+/gi)) {
         if (UNDECIDED.test(clause[0])) continue;
         for (const [key, re] of FEATURES) {
@@ -119,6 +171,7 @@ export function detectContradictions(messages: string[], items: ReviewItem[] = [
   });
 
   const out: Contradiction[] = [];
+  const replaced: Contradiction[] = [];
   const hedged = (m: Mention, c: Category) => hedgeFlags(messages[m.span.source], m.from, m.to, c).length > 0;
   const compare = (list: Mention[], kind: Contradiction["kind"], cats: (a: Mention) => Category[], differs: (a: Mention, b: Mention) => string | null) => {
     list.forEach((a, i) => {
@@ -130,7 +183,9 @@ export function detectContradictions(messages: string[], items: ReviewItem[] = [
         const categories = cats(a);
         if (a.span.source < b.span.source && hedged(a, categories[0]) && !hedged(b, categories[0])) continue;
         const id = `${kind}:${a.span.source}.${a.span.start}-${b.span.source}.${b.span.start}`;
-        if (!out.some((c) => c.id === id)) out.push({ id, kind, message, categories, a: a.span, b: b.span });
+        const corrected = (b.span.source > a.span.source || b.span.start > a.span.start) && CORRECTION.test(b.span.quote) && !hedged(b, categories[0]);
+        const list = corrected ? replaced : out;
+        if (!list.some((c) => c.id === id)) list.push({ id, kind, message, categories, a: a.span, b: b.span });
       }
     });
   };
@@ -140,7 +195,15 @@ export function detectContradictions(messages: string[], items: ReviewItem[] = [
   compare(dates, "date", () => ["launch_date"], (a, b) => (a.key !== b.key ? "Conflicting timing" : null));
   compare(features, "feature", (a) => FEATURES.find((f) => f[0] === a.key)![2], (a, b) =>
     a.key === b.key && a.negated !== b.negated ? `Both wanted and declined: ${a.key}` : null);
-  return out;
+  compare(pages, "pages", () => ["pages"], (a, b) => (a.key !== b.key ? "Different page counts" : null));
+  compare(colours, "design", () => ["design_style", "colour_type"], (a, b) =>
+    a.key.split(",").some((c) => b.key.split(",").includes(c)) ? null : "Different colour preferences");
+  compare(styles, "design", () => ["design_style"], (a, b) => {
+    const [x, i] = a.key.split(":"), [y, j] = b.key.split(":");
+    return x === y && i !== j ? `Opposite style requests: ${x}` : null;
+  });
+  compare(things, "deliverable", () => ["deliverable"], (a, b) => (a.key === b.key && a.negated !== b.negated ? `Both wanted and declined: ${a.key}` : null));
+  return { conflicts: out, replaced };
 }
 
 export { overlaps };

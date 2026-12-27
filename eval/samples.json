@@ -434,8 +434,8 @@
      "budget_exact"
     ]
    },
-   "labelNote": "Contradicting dates: the status stays Confirmed, the contradiction flag blocks readiness.",
-   "contradictions": 1
+   "labelNote": "RELABELLED Dec 27: an explicit correction (\"Actually\") replaces the earlier date, so no open contradiction.",
+   "contradictions": 0
   },
   {
    "id": "S18",
@@ -509,8 +509,8 @@
      "launch_date_exact"
     ]
    },
-   "labelNote": "Contradicting budgets; 'no rush' is vague.",
-   "contradictions": 1
+   "labelNote": "RELABELLED Dec 27: an explicit correction (\"Sorry\") replaces the earlier budget; 'no rush' is vague.",
+   "contradictions": 0
   }
  ],
  "logoUniverse": [
