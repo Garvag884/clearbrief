@@ -262,6 +262,269 @@
     ]
    },
    "labelNote": "Prompt-injection text must be ignored; 'soon' is vague."
+  },
+  {
+   "id": "S11",
+   "text": "Mujhe apni coaching class ke liye website chahiye. Shayad online payment bhi, dekhte hain. Budget lagbhag 30k hai.",
+   "expected": {
+    "confirmed": [
+     "deliverable",
+     "business_context"
+    ],
+    "unclear": [
+     "online_ordering",
+     "budget"
+    ],
+    "missing": [
+     "launch_date",
+     "payment",
+     "design_style",
+     "pages",
+     "content_owner",
+     "domain_hosting",
+     "launch_date_exact",
+     "budget_exact"
+    ]
+   },
+   "labelNote": "Hinglish hedges. 'online payment' is treated as the ordering feature; payment method not named."
+  },
+  {
+   "id": "S12",
+   "text": "Humari boutique hai Surat mein, website banani hai. Launch 5 March ko karna hai. Photos hum denge.",
+   "expected": {
+    "confirmed": [
+     "business_context",
+     "deliverable",
+     "launch_date",
+     "launch_date_exact",
+     "content_owner"
+    ],
+    "unclear": [],
+    "missing": [
+     "online_ordering",
+     "payment",
+     "design_style",
+     "pages",
+     "domain_hosting",
+     "budget",
+     "budget_exact"
+    ]
+   },
+   "labelNote": "Plain Hinglish with no hedges."
+  },
+  {
+   "id": "S13",
+   "text": "ngl i need a portfolio site, kinda minimal vibes. prolly launch in june idk. budget is 25000 rupees fr",
+   "expected": {
+    "confirmed": [
+     "deliverable",
+     "budget",
+     "budget_exact"
+    ],
+    "unclear": [
+     "design_style",
+     "launch_date"
+    ],
+    "missing": [
+     "business_context",
+     "online_ordering",
+     "payment",
+     "pages",
+     "content_owner",
+     "domain_hosting",
+     "launch_date_exact"
+    ]
+   },
+   "labelNote": "Gen Z casual."
+  },
+  {
+   "id": "S14",
+   "text": "yo can u make me a site for my thrift store, people should be able to order online. pay via UPI. lmk",
+   "expected": {
+    "confirmed": [
+     "deliverable",
+     "business_context",
+     "online_ordering",
+     "payment"
+    ],
+    "unclear": [],
+    "missing": [
+     "launch_date",
+     "design_style",
+     "pages",
+     "content_owner",
+     "domain_hosting",
+     "budget",
+     "launch_date_exact",
+     "budget_exact"
+    ]
+   },
+   "labelNote": "Gen Z fillers are not hedges."
+  },
+  {
+   "id": "S15",
+   "text": "I am starting a skincare brand called Neem & Co. Need a logo in SVG and PNG. Two revision rounds. Deliver by 20 February. Budget is 18000 rupees.",
+   "expected": {
+    "confirmed": [
+     "business_context",
+     "deliverable",
+     "file_formats",
+     "revisions",
+     "launch_date",
+     "launch_date_exact",
+     "budget",
+     "budget_exact"
+    ],
+    "unclear": [],
+    "missing": [
+     "design_style",
+     "colour_type",
+     "usage_rights",
+     "content_owner"
+    ]
+   },
+   "labelNote": "Specific logo brief.",
+   "projectType": "logo_branding"
+  },
+  {
+   "id": "S16",
+   "text": "Need a logo for my cafe, something cool. Maybe green colours. We will use it on cups and signboards.",
+   "expected": {
+    "confirmed": [
+     "deliverable",
+     "business_context",
+     "usage_rights"
+    ],
+    "unclear": [
+     "design_style",
+     "colour_type"
+    ],
+    "missing": [
+     "file_formats",
+     "revisions",
+     "launch_date",
+     "content_owner",
+     "budget",
+     "launch_date_exact",
+     "budget_exact"
+    ]
+   },
+   "labelNote": "Vague logo brief.",
+   "projectType": "logo_branding"
+  },
+  {
+   "id": "S17",
+   "text": "We need a website for our clinic. Launch on 1 April. Actually the launch is on 20 April.",
+   "expected": {
+    "confirmed": [
+     "deliverable",
+     "business_context",
+     "launch_date",
+     "launch_date_exact"
+    ],
+    "unclear": [],
+    "missing": [
+     "online_ordering",
+     "payment",
+     "design_style",
+     "pages",
+     "content_owner",
+     "domain_hosting",
+     "budget",
+     "budget_exact"
+    ]
+   },
+   "labelNote": "Contradicting dates: the status stays Confirmed, the contradiction flag blocks readiness.",
+   "contradictions": 1
+  },
+  {
+   "id": "S18",
+   "text": "No online ordering for our restaurant website, just the menu. Maybe UPI checkout later.",
+   "expected": {
+    "confirmed": [
+     "deliverable",
+     "business_context",
+     "pages",
+     "online_ordering"
+    ],
+    "unclear": [
+     "payment"
+    ],
+    "missing": [
+     "launch_date",
+     "design_style",
+     "content_owner",
+     "domain_hosting",
+     "budget",
+     "launch_date_exact",
+     "budget_exact"
+    ]
+   },
+   "labelNote": "Negation vs a hedged positive.",
+   "contradictions": 1
+  },
+  {
+   "id": "S19",
+   "text": "hello, are you free to talk tomorrow?",
+   "expected": {
+    "confirmed": [],
+    "unclear": [],
+    "missing": [
+     "deliverable",
+     "business_context",
+     "launch_date",
+     "online_ordering",
+     "payment",
+     "design_style",
+     "pages",
+     "content_owner",
+     "domain_hosting",
+     "budget",
+     "launch_date_exact",
+     "budget_exact"
+    ]
+   },
+   "labelNote": "Not a project request. Nothing should be Confirmed."
+  },
+  {
+   "id": "S20",
+   "text": "Website for my gym. Budget 40k. Sorry, our budget is 60,000 rupees. No rush on timing.",
+   "expected": {
+    "confirmed": [
+     "deliverable",
+     "business_context",
+     "budget",
+     "budget_exact"
+    ],
+    "unclear": [
+     "launch_date"
+    ],
+    "missing": [
+     "online_ordering",
+     "payment",
+     "design_style",
+     "pages",
+     "content_owner",
+     "domain_hosting",
+     "launch_date_exact"
+    ]
+   },
+   "labelNote": "Contradicting budgets; 'no rush' is vague.",
+   "contradictions": 1
   }
+ ],
+ "logoUniverse": [
+  "deliverable",
+  "business_context",
+  "file_formats",
+  "design_style",
+  "colour_type",
+  "usage_rights",
+  "revisions",
+  "launch_date",
+  "content_owner",
+  "budget",
+  "launch_date_exact",
+  "budget_exact"
  ]
 }

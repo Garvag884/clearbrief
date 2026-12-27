@@ -1,5 +1,5 @@
 import { normalizePlain } from "./normalize";
-import type { CandidateT } from "./schema";
+import type { CandidateT, ProjectTypeT } from "./schema";
 
 export const SAMPLE_TEXT =
   "Hi, I run a bakery in Pune. I need a website, something modern. Maybe online ordering too. I'd like it live before Diwali.";
@@ -28,11 +28,31 @@ export const DEMO_CANDIDATES: CandidateT[] = [
 interface DemoSample {
   text: string;
   candidates: CandidateT[];
+  projectType?: ProjectTypeT;
+  reply: { text: string; candidates: CandidateT[] };
 }
 
-/** Five built-in demo requests. "Try sample" picks one at random. All run through the real verifier. */
+/** Shorthand for a plainly stated candidate. */
+const yes = (category: CandidateT["category"], label: string, quote: string, exact = false) =>
+  c({ category, label, quote, status: "confirmed", exact });
+
+/** Six built-in demo requests, each with a follow-up reply. "Try sample" picks one at random. All run through the real verifier. */
 export const DEMO_SAMPLES: DemoSample[] = [
-  { text: SAMPLE_TEXT, candidates: DEMO_CANDIDATES },
+  {
+    text: SAMPLE_TEXT,
+    candidates: DEMO_CANDIDATES,
+    reply: {
+      text: "Yes, we do want online ordering. Customers should pay by UPI. Please launch on 1 November. Our budget is 35,000 rupees.",
+      candidates: [
+        yes("online_ordering", "Online ordering", "we do want online ordering"),
+        yes("payment", "UPI", "Customers should pay by UPI"),
+        yes("launch_date", "Launch on 1 November", "Please launch on 1 November", true),
+        yes("budget", "Budget of 35,000 rupees", "Our budget is 35,000 rupees", true),
+        yes("pages", "Menu page", "Please launch a menu page"),
+        yes("design_style", "Modern design", "we do want modern ordering"),
+      ],
+    },
+  },
   {
     text: "Hello, I own a gym in Indore called FitHub. We want a website with class timings and a membership page. Not sure about online payments yet. Need it by 15 January. Budget is around 40k.",
     candidates: [
@@ -43,6 +63,14 @@ export const DEMO_SAMPLES: DemoSample[] = [
       c({ category: "launch_date", label: "Needed by 15 January", quote: "Need it by 15 January", status: "confirmed", exact: true }),
       c({ category: "budget", label: "Budget around 40k", quote: "Budget is around 40k", status: "confirmed" }),
     ],
+    reply: {
+      text: "Online payments by UPI, yes. Our budget is 45,000 rupees. Trainers will write the text.",
+      candidates: [
+        yes("payment", "UPI payments", "Online payments by UPI, yes"),
+        yes("budget", "Budget of 45,000 rupees", "Our budget is 45,000 rupees", true),
+        yes("content_owner", "Trainers write the text", "Trainers will write the text"),
+      ],
+    },
   },
   {
     text: "We run a small cafe in Jaipur. Looking for a site where people can see our menu and book tables. Colors should be warm, like our logo. We will send all photos ourselves. Domain is cafearoma.in, hosting we haven't decided.",
@@ -55,6 +83,14 @@ export const DEMO_SAMPLES: DemoSample[] = [
       c({ category: "domain_hosting", label: "Domain cafearoma.in", quote: "Domain is cafearoma.in", status: "confirmed" }),
       c({ category: "budget", label: "Budget of 20,000 rupees", quote: "Budget is 20,000 rupees", status: "confirmed", exact: true }),
     ],
+    reply: {
+      text: "Go live by 1 March. Budget is 30,000 rupees. We need home, menu and contact pages.",
+      candidates: [
+        yes("launch_date", "Live by 1 March", "Go live by 1 March", true),
+        yes("budget", "Budget of 30,000 rupees", "Budget is 30,000 rupees", true),
+        yes("pages", "Home, menu and contact", "home, menu and contact pages"),
+      ],
+    },
   },
   {
     text: "Need a website for my startup, ASAP. Make it look cool and professional, you know what I mean. Will discuss the rest on a call. Flexible on budget.",
@@ -64,6 +100,14 @@ export const DEMO_SAMPLES: DemoSample[] = [
       c({ category: "design_style", label: "Cool and professional look", quote: "look cool and professional", status: "unclear", reason: "Subjective." }),
       c({ category: "budget", label: "Flexible budget", quote: "Flexible on budget", status: "unclear", reason: "No figure." }),
     ],
+    reply: {
+      text: "We sell invoicing software to freelancers. Launch on 3 March. Budget is 60,000 rupees.",
+      candidates: [
+        yes("business_context", "Invoicing software for freelancers", "We sell invoicing software to freelancers"),
+        yes("launch_date", "Launch on 3 March", "Launch on 3 March", true),
+        yes("budget", "Budget of 60,000 rupees", "Budget is 60,000 rupees", true),
+      ],
+    },
   },
   {
     text: "Namaste, our NGO Asha Trust needs a donation website. People should donate through UPI. Launch on 1 April. We have no developer, so please handle hosting too. Nothing fancy on design.",
@@ -76,6 +120,34 @@ export const DEMO_SAMPLES: DemoSample[] = [
       c({ category: "domain_hosting", label: "Hosting handled by developer", quote: "please handle hosting too", status: "confirmed" }),
       c({ category: "design_style", label: "Simple design", quote: "Nothing fancy on design", status: "unclear", reason: "Vague." }),
     ],
+    reply: {
+      text: "We will send photos and text. Budget is 25,000 rupees.",
+      candidates: [
+        yes("content_owner", "Client sends photos and text", "We will send photos and text"),
+        yes("budget", "Budget of 25,000 rupees", "Budget is 25,000 rupees", true),
+      ],
+    },
+  },
+  {
+    text: "Hi, I am starting a tea brand called Chai Katha. I need a logo, earthy colours, maybe a hand-drawn feel. I want SVG and PNG files. Need it by 10 February. Budget is 15,000 rupees.",
+    projectType: "logo_branding",
+    candidates: [
+      yes("business_context", "Tea brand Chai Katha", "I am starting a tea brand called Chai Katha"),
+      yes("deliverable", "A logo", "I need a logo"),
+      yes("colour_type", "Earthy colours", "earthy colours"),
+      c({ category: "design_style", label: "Hand-drawn feel", quote: "maybe a hand-drawn feel", status: "unclear", reason: "Undecided." }),
+      yes("file_formats", "SVG and PNG", "I want SVG and PNG files"),
+      yes("launch_date", "Needed by 10 February", "Need it by 10 February", true),
+      yes("budget", "Budget of 15,000 rupees", "Budget is 15,000 rupees", true),
+    ],
+    reply: {
+      text: "Two rounds of revisions please. We will use it on packaging and Instagram. Our budget is 25,000 rupees.",
+      candidates: [
+        yes("revisions", "Two revision rounds", "Two rounds of revisions please"),
+        yes("usage_rights", "Packaging and Instagram", "We will use it on packaging and Instagram"),
+        yes("budget", "Budget of 25,000 rupees", "Our budget is 25,000 rupees", true),
+      ],
+    },
   },
 ];
 
@@ -84,7 +156,11 @@ const key = (t: string) => normalizePlain(t);
 /** Canned candidates for a built-in sample text, or null if the text is not a built-in sample. */
 export function demoCandidatesFor(text: string): CandidateT[] | null {
   const k = key(text);
-  return DEMO_SAMPLES.find((s) => key(s.text) === k)?.candidates ?? null;
+  return DEMO_SAMPLES.flatMap((s) => [s, s.reply]).find((s) => key(s.text) === k)?.candidates ?? null;
+}
+
+export function demoSampleFor(text: string): DemoSample | null {
+  return DEMO_SAMPLES.find((s) => key(s.text) === key(text)) ?? null;
 }
 
 export function isSample(text: string): boolean {

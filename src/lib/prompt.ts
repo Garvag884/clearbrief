@@ -11,6 +11,7 @@ Fields:
   online_ordering = online ordering, booking, donations or checkout feature. payment = payment method.
   design_style = look and feel. pages = pages/sections/features list. content_owner = who supplies text/photos/logo.
   domain_hosting = domain or hosting. budget = money.
+  Logo & Branding projects only: file_formats = file types/variants wanted. colour_type = colour or font preferences (design_style = overall look and references). usage_rights = where the logo will be used, ownership. revisions = number of revision rounds.
 - quote: EXACT characters copied from the message that support the item. Never paraphrase, translate or fix typos. Use the shortest span that still names the thing (e.g. "3 March", "UPI", "need a website").
 - status: ONLY "confirmed" or "unclear". Never output "missing"; simply omit anything the client did not mention.
 - status: "confirmed" only if the client clearly and plainly stated it. "unclear" if vague, hedged, conditional, subjective or contradictory.
@@ -20,10 +21,12 @@ Fields:
 - reason: one short sentence, only for unclear items.
 Deliverable synonyms count as deliverable: "site", "web page", "landing page", "online shop", "online store", "portfolio", "app" when the client says they need one.
 Partial ownership must be "unclear", never "confirmed": e.g. "we have a logo but no photos" does not say who supplies the photos or text. Use content_owner "confirmed" only when the client clearly says who provides the content.
-Casual or Gen Z wording counts as hedging: "idk", "ig" (I guess), "prolly", "kinda", "sorta", "lowkey", "imo", "ukw", "tbd", "ish", "or whatever" make an item "unclear". Fillers such as "ngl", "tbh", "icl", "fr", "highkey", "rn", "atm", "lmk" do not change meaning. Quotes must still be copied exactly; never expand abbreviations.
+Casual or Gen Z wording counts as hedging: "idk", "ig" (I guess), "prolly", "prob", "probs", "mayb", "mby", "kinda", "sorta", "lowkey", "low-key", "imo", "ukw", "tbd", "ish", "ballpark", "or sth", "or whatever", "up in the air" make an item "unclear". Subjective hype words for design ("vibes", "aesthetic", "dope", "fire", "lit", "mid") are "unclear". Fillers such as "ngl", "tbh", "icl", "fr", "no cap", "highkey", "rn", "atm", "lmk", "bet" do not change meaning. Quotes must still be copied exactly; never expand abbreviations.
+Hinglish (romanised Hindi such as "mujhe ye website banana hai", "content hum bhejenge", "online ordering nahi chahiye") and Devanagari Hindi (हिन्दी) are both supported. Phrases like "shayad"/"शायद", "thoda"/"थोड़ा", "lagbhag"/"लगभग", "takriban"/"तकरीबन", "aaspas"/"आसपास", "dekhte hain"/"देखते हैं", "dekh lenge"/"देख लेंगे", "pata nahi"/"पता नहीं", "maloom nahi"/"मालूम नहीं", "tay nahi"/"तय नहीं", "baad mein"/"बाद में", "agar ho sake"/"अगर हो सके", "try karenge"/"कोशिश करेंगे", "soch rahe hain"/"सोच रहे हैं", "ho sakta hai"/"हो सकता है" make an item "unclear". Copy Hindi/Hinglish quotes verbatim in their original script (keep romanised Hindi romanised); never translate or transliterate.
 Rules: Do NOT invent anything. Do NOT output items for details the client never mentioned. If nothing is extractable return {"candidates":[]}.`;
 
-export function userPrompt(text: string, projectType: string): string {
+export function userPrompt(text: string, projectType: string, mode: "request" | "reply" = "request"): string {
   const safe = text.replace(/<\/?client_message[^>]*>/gi, "[tag removed]");
-  return `Project type: ${projectType}\n<client_message>\n${safe}\n</client_message>`;
+  const note = mode === "reply" ? "This message is the client's follow-up reply to earlier questions. Extract only what this reply itself states.\n" : "";
+  return `${note}Project type: ${projectType}\n<client_message>\n${safe}\n</client_message>`;
 }

@@ -1,8 +1,14 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { buildBrief, buildChecklist, buildQuestions, type ChecklistRow } from "@/lib/outputs";
-import { pickSample } from "@/lib/demo";
-import { MAX_INPUT_CHARS, type Analysis, type Priority, type ProjectTypeT, type ReviewItem } from "@/lib/schema";
+import { demoSampleFor, pickSample } from "@/lib/demo";
+import { computeGaps } from "@/lib/analyze";
+import { detectContradictions, isConflicted, spanKey, type Contradiction } from "@/lib/contradictions";
+import { applyReply, isRepeat, resolveContradiction, type ReplyDiff } from "@/lib/merge";
+import { buildPrintHtml } from "@/lib/pdf";
+import { readiness } from "@/lib/readiness";
+import { Conflicts, EmptyPreview, NearMisses, ReadinessBadge, ReplyPanel } from "./ReviewExtras";
+import { MAX_INPUT_CHARS, type Analysis, type NearMiss, type Priority, type ProjectTypeT, type ReviewItem } from "@/lib/schema";
 
 const STATUS_STYLE = {
   confirmed: {
@@ -27,6 +33,18 @@ const STATUS_STYLE = {
     label: "Missing",
   },
 } as const;
+
+// Only a flag that the page was left mid-review. Client text is never stored.
+const LEFT_KEY = "clearbrief-had-review";
+
+async function requestAnalysis(body: { text: string; projectType: ProjectTypeT; demo: boolean; mode?: "reply" }): Promise<Analysis> {
+  const res = await fetch("/api/analyze", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {
+    throw new Error("Network error. Check your connection and try again.");
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data) throw new Error(data?.error?.message ?? "The server could not finish the request. Try again.");
+  return data as Analysis;
+}
 
 const PRIORITY_STYLE: Record<Priority, string> = {
   Blocking: "bg-[#FF6B6B]/20 text-[#FF8C8C] border border-[#FF6B6B]/40",
@@ -82,7 +100,18 @@ export default function ReviewApp() {
   const [projectType, setProjectType] = useState<ProjectTypeT>("website");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [analysedText, setAnalysedText] = useState("");
+  const [messages, setMessages] = useState<string[]>([]); // [original, ...replies]
+  const [analysedType, setAnalysedType] = useState<ProjectTypeT>("website");
+  const [nearMisses, setNearMisses] = useState<NearMiss[]>([]);
+  const [dropped, setDropped] = useState(0);
+  const [resolved, setResolved] = useState<string[]>([]);
+  const [replyText, setReplyText] = useState("");
+  const [replyError, setReplyError] = useState<string | null>(null);
+  const [replyLoading, setReplyLoading] = useState(false);
+  const [diff, setDiff] = useState<ReplyDiff | null>(null);
+  const [wasCleared, setWasCleared] = useState(false);
+  const inFlight = useRef(false); // blocks double clicks before React re-renders
+  const session = useRef(0); // lets Clear discard a response that arrives late
   const [result, setResult] = useState<Analysis | null>(null);
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [brief, setBrief] = useState("");
@@ -91,49 +120,126 @@ export default function ReviewApp() {
   const [rowsDirty, setRowsDirty] = useState(false);
   const [copied, setCopied] = useState("");
 
-  const questions = useMemo(() => buildQuestions(items), [items]);
+  const analysedText = messages[0] ?? "";
+  const conflictsFor = (list: ReviewItem[], msgs: string[], done: string[]) => detectContradictions(msgs, list, done);
+  const conflicts = useMemo(() => conflictsFor(items, messages, resolved), [items, messages, resolved]);
+  const questions = useMemo(() => buildQuestions(items, analysedType, conflicts), [items, analysedType, conflicts]);
 
-  function load(a: Analysis, t: string, pt: ProjectTypeT) {
-    setResult(a);
-    setItems(a.items);
-    setAnalysedText(t);
-    setBrief(buildBrief(a.items, pt));
-    setBriefDirty(false);
-    setRows(buildChecklist(a.items, pt));
-    setRowsDirty(false);
+  useEffect(() => {
+    try {
+      setWasCleared(sessionStorage.getItem(LEFT_KEY) === "1");
+      sessionStorage.removeItem(LEFT_KEY);
+    } catch {}
+  }, []);
+  useEffect(() => {
+    if (!result) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    const mark = () => {
+      try { sessionStorage.setItem(LEFT_KEY, "1"); } catch {}
+    };
+    window.addEventListener("beforeunload", warn);
+    window.addEventListener("pagehide", mark);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      window.removeEventListener("pagehide", mark);
+    };
+  }, [result]);
+
+  /** Rebuild the drafts from the items, leaving hand-edited ones alone. */
+  function redraft(next: ReviewItem[], msgs: string[], done: string[], pt = analysedType, keepEdits = true) {
+    setItems(next);
+    if (!keepEdits || !briefDirty) {
+      setBrief(buildBrief(next, pt, conflictsFor(next, msgs, done)));
+      setBriefDirty(false);
+    }
+    if (!keepEdits || !rowsDirty) {
+      setRows(buildChecklist(next, pt, conflictsFor(next, msgs, done)));
+      setRowsDirty(false);
+    }
+  }
+
+  function clearReview() {
+    setResult(null);
+    setItems([]);
+    setMessages([]);
+    setNearMisses([]);
+    setDropped(0);
+    setResolved([]);
+    setDiff(null);
+    setReplyText("");
+    setReplyError(null);
   }
 
   async function run(demo: boolean, value = text) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    const mine = session.current;
+    const pt = demo ? (demoSampleFor(value)?.projectType ?? "website") : projectType;
+    if (demo) setProjectType(pt);
     setLoading(true);
     setError(null);
+    setWasCleared(false);
     try {
-      const res = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text: value, projectType, demo }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error?.message ?? "Something went wrong.");
-      load(data as Analysis, value.trim(), projectType);
+      const a = await requestAnalysis({ text: value, projectType: pt, demo });
+      if (mine !== session.current) return;
+      const msgs = [value.trim()];
+      clearReview();
+      setResult(a);
+      setAnalysedType(pt);
+      setMessages(msgs);
+      setNearMisses(a.nearMisses);
+      setDropped(a.rejected);
+      redraft(a.items, msgs, [], pt, false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Network error. Try again.");
+      if (mine === session.current) setError(e instanceof Error ? e.message : "Network error. Try again.");
     } finally {
-      setLoading(false);
+      if (mine === session.current) {
+        inFlight.current = false;
+        setLoading(false);
+      }
+    }
+  }
+
+  async function sendReply(value = replyText, demo = false) {
+    if (inFlight.current) return;
+    if (isRepeat(messages, value)) {
+      setReplyError("This message has already been applied.");
+      return;
+    }
+    inFlight.current = true;
+    const mine = session.current;
+    setReplyLoading(true);
+    setReplyError(null);
+    try {
+      const a = await requestAnalysis({ text: value, projectType: analysedType, demo, mode: "reply" });
+      if (mine !== session.current) return;
+      const merged = applyReply(items, messages, value, a, analysedType, resolved);
+      setMessages(merged.messages);
+      setNearMisses((n) => [...n, ...merged.diff.nearMisses]);
+      setDropped((d) => d + a.rejected);
+      setDiff(merged.diff);
+      setReplyText("");
+      redraft(merged.items, merged.messages, resolved);
+    } catch (e) {
+      if (mine === session.current) setReplyError(e instanceof Error ? e.message : "Network error. Try again.");
+    } finally {
+      if (mine === session.current) {
+        inFlight.current = false;
+        setReplyLoading(false);
+      }
     }
   }
 
   // Review edits: only Confirmed <-> Unclear. Missing can never become Confirmed (no quote exists).
   function update(next: ReviewItem[]) {
-    setItems(next);
-    if (!briefDirty) setBrief(buildBrief(next, projectType));
-    if (!rowsDirty) setRows(buildChecklist(next, projectType));
+    redraft(computeGaps(next, analysedType), messages, resolved);
   }
   const syncBrief = () => {
-    setBrief(buildBrief(items, projectType));
+    setBrief(buildBrief(items, analysedType, conflicts));
     setBriefDirty(false);
   };
   const syncRows = () => {
-    setRows(buildChecklist(items, projectType));
+    setRows(buildChecklist(items, analysedType, conflicts));
     setRowsDirty(false);
   };
   const demote = (id: string) =>
@@ -147,6 +253,25 @@ export default function ReviewApp() {
       ),
     );
   const remove = (id: string) => update(items.filter((i) => i.id !== id));
+  function resolve(c: Contradiction, keep: "a" | "b") {
+    const done = [...resolved, spanKey(c.kind, keep === "a" ? c.b : c.a)];
+    setResolved(done);
+    redraft(resolveContradiction(items, c, keep, analysedType), messages, done);
+  }
+
+  function downloadPdf() {
+    const w = window.open("", "_blank");
+    if (!w) {
+      setError("The print view was blocked. Allow pop-ups for this site and try again.");
+      return;
+    }
+    w.opener = null;
+    const status = ready.outstanding.length ? `${ready.label}. Important details outstanding: ${ready.outstanding.join(", ")}` : ready.label;
+    w.document.write(buildPrintHtml({ items, rows, questions, conflicts, status, date: new Date().toLocaleDateString(), editedBrief: briefDirty ? brief : undefined }));
+    w.document.close();
+    w.focus();
+    setTimeout(() => w.print(), 250);
+  }
 
   async function copy(label: string, value: string) {
     try {
@@ -166,8 +291,11 @@ export default function ReviewApp() {
     URL.revokeObjectURL(url);
   }
   function reset() {
-    setResult(null);
-    setItems([]);
+    session.current++;
+    inFlight.current = false;
+    setLoading(false);
+    setReplyLoading(false);
+    clearReview();
     setText("");
     setBriefDirty(false);
     setRowsDirty(false);
@@ -177,7 +305,8 @@ export default function ReviewApp() {
   const confirmedList = items.filter((i) => i.status === "confirmed");
   const unclearList = items.filter((i) => i.status === "unclear");
   const missingList = items.filter((i) => i.status === "missing");
-  const blockingCount = missingList.filter((i) => i.priority === "Blocking").length;
+  const ready = readiness(items, conflicts.length, analysedType);
+  const blockingCount = ready.blocking;
   const totalItems = items.length;
   const confirmedPct = totalItems ? Math.round((confirmedList.length / totalItems) * 100) : 0;
   const unclearPct = totalItems ? Math.round((unclearList.length / totalItems) * 100) : 0;
@@ -315,15 +444,18 @@ export default function ReviewApp() {
                   <label className="sr-only" htmlFor="project-type">Project type</label>
                   <select
                     id="project-type"
-                    value={projectType}
+                    value={result ? analysedType : projectType}
+                    disabled={loading || replyLoading || !!result}
+                    title={result ? "Click Clear to change project type and start a new review" : undefined}
                     onChange={(e) => setProjectType(e.target.value as ProjectTypeT)}
-                    className="rounded-full border border-white/15 bg-[#181818] px-4 py-2 text-xs font-medium text-neutral-100 outline-none transition hover:border-white/30 focus:border-[#C9F269]"
+                    className="rounded-full border border-white/15 bg-[#181818] px-4 py-2 text-xs font-medium text-neutral-100 outline-none transition hover:border-white/30 focus:border-[#C9F269] disabled:cursor-not-allowed disabled:opacity-55"
                   >
                     <option value="website">Type: Website project</option>
                     <option value="general">Type: General project</option>
+                    <option value="logo_branding">Type: Logo &amp; Branding</option>
                   </select>
                   <span className="rounded-full border border-white/10 bg-[#181818] px-4 py-2 text-xs text-neutral-400">
-                    {text.length}/{MAX_INPUT_CHARS}
+                    <span className={text.length > MAX_INPUT_CHARS ? "text-[#FF9E9E]" : ""}>{text.length}/{MAX_INPUT_CHARS}</span>
                   </span>
                 </div>
               </div>
@@ -341,22 +473,32 @@ export default function ReviewApp() {
                 <textarea
                   id="req"
                   value={text}
-                  maxLength={MAX_INPUT_CHARS}
+                  disabled={loading || replyLoading}
                   onChange={(e) => setText(e.target.value)}
                   rows={5}
-                  className="w-full resize-y rounded-2xl border border-white/10 bg-[#111111] p-4 text-sm leading-relaxed text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-[#C9F269]/70"
+                  className="w-full resize-y rounded-2xl border border-white/10 bg-[#111111] p-4 text-sm leading-relaxed text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-[#C9F269]/70 disabled:cursor-not-allowed disabled:opacity-60"
                   placeholder="Paste the client's vague message here (email, WhatsApp, or DM)…"
                 />
+                {(text.length > MAX_INPUT_CHARS || (text.length > 0 && text.trim().length < 3)) && (
+                  <p className="mt-2 text-xs text-[#FF9E9E]">
+                    {text.length > MAX_INPUT_CHARS ? `Too long. Keep it under ${MAX_INPUT_CHARS} characters.` : "Type or paste the client's message to analyse it."}
+                  </p>
+                )}
+                {wasCleared && (
+                  <p role="status" className="mt-2 text-xs text-[#F4B870]">
+                    The page was reloaded, so your last review is gone: nothing is saved. Paste the messages again.
+                  </p>
+                )}
                 <div className="mt-4 flex flex-wrap items-center gap-2.5">
                   <button
-                    disabled={loading || text.trim().length < 3}
+                    disabled={loading || replyLoading || text.trim().length < 3 || text.length > MAX_INPUT_CHARS}
                     onClick={() => run(false)}
                     className="rounded-full bg-[#C9F269] px-6 py-2.5 text-sm font-semibold text-[#0A0A0A] transition hover:bg-[#d8fa88] disabled:opacity-40"
                   >
                     {loading ? "Analysing…" : "Analyse request"}
                   </button>
                   <button
-                    disabled={loading}
+                    disabled={loading || replyLoading}
                     onClick={() => {
                       const s = pickSample(); setText(s);
                       run(true, s);
@@ -393,16 +535,7 @@ export default function ReviewApp() {
             </section>
 
             {/* Empty & loading states */}
-            {!result && !loading && !error && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] border border-dashed border-white/15 bg-[#121212] px-6 py-5 text-sm text-neutral-400">
-                <span>Nothing analysed yet. Paste a client request above or click <strong className="text-neutral-200">Try sample</strong> to inspect the full workflow.</span>
-                <div className="flex items-center gap-4 text-xs">
-                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#C9F269]" />Confirmed</span>
-                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#E89D4A]" />Unclear</span>
-                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#F5F5F5]" />Missing</span>
-                </div>
-              </div>
-            )}
+            {!result && !loading && !error && <EmptyPreview />}
             {loading && (
               <div className="rounded-[24px] border border-white/10 bg-[#181818] px-6 py-5 text-sm text-[#C9F269]" aria-live="polite">
                 Extracting requirements and verifying every quote deterministically…
@@ -416,6 +549,11 @@ export default function ReviewApp() {
                     Demo mode (canned extraction): quotes below still pass through the real deterministic verifier.
                   </div>
                 )}
+
+                {/* Locked while a reply is merging, so edits cannot be overwritten */}
+                <fieldset disabled={replyLoading} className="min-w-0 space-y-6">
+                <ReadinessBadge state={ready} />
+                <Conflicts list={conflicts} onResolve={resolve} />
 
                 {/* Top Bento KPI Row */}
                 <section className="grid gap-4 md:grid-cols-3">
@@ -457,8 +595,8 @@ export default function ReviewApp() {
                       </div>
                     </div>
                     <p className="mt-4 text-xs text-neutral-400">
-                      {result.rejected > 0
-                        ? `${result.rejected} AI suggestion(s) dropped (quote not found verbatim).`
+                      {dropped > 0
+                        ? `${dropped} AI suggestion(s) rejected: ${nearMisses.length} near miss(es), ${dropped - nearMisses.length} not found in the text.`
                         : "All AI suggestions matched verbatim quotes."}
                     </p>
                   </div>
@@ -507,8 +645,30 @@ export default function ReviewApp() {
                       <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#E89D4A]" />Unclear</span>
                     </div>
                   </div>
-                  <Highlighted text={analysedText} items={items} />
+                  <Highlighted text={analysedText} items={items.filter((i) => !i.source)} />
+                  {messages.slice(1).map((m, idx) => (
+                    <div key={idx} className="mt-3">
+                      <p className="mb-1 text-xs text-neutral-400">Reply {idx + 1}</p>
+                      <Highlighted text={m} items={items.filter((i) => i.source === idx + 1)} />
+                    </div>
+                  ))}
+                  <NearMisses list={nearMisses} />
                 </section>
+
+                <ReplyPanel
+                  value={replyText}
+                  onChange={setReplyText}
+                  onSubmit={() => sendReply()}
+                  onSample={
+                    result.demo && demoSampleFor(analysedText)
+                      ? () => sendReply(demoSampleFor(analysedText)!.reply.text, true)
+                      : undefined
+                  }
+                  loading={replyLoading}
+                  error={replyError}
+                  diff={diff}
+                  count={messages.length - 1}
+                />
 
                 {/* 3-Column Triage */}
                 <section className="grid gap-4 md:grid-cols-3">
@@ -538,7 +698,7 @@ export default function ReviewApp() {
                                 “{i.quote}”
                               </blockquote>
                             )}
-                            <p className="text-[11px] leading-snug text-neutral-400">{i.note}</p>
+                            <p className="text-[11px] leading-snug text-neutral-400">{i.source ? `From reply ${i.source}. ` : ""}{i.note}</p>
                             {i.status !== "missing" && (
                               <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px]">
                                 {i.status === "confirmed" ? (
@@ -548,6 +708,8 @@ export default function ReviewApp() {
                                   >
                                     Mark unclear
                                   </button>
+                                ) : isConflicted(i, conflicts) ? (
+                                  <span className="text-[#FF9E9E]">Resolve the contradiction first</span>
                                 ) : i.flags.length === 0 ? (
                                   <button
                                     className="rounded-full border border-[#C9F269]/40 px-2.5 py-0.5 text-[#C9F269] transition hover:bg-[#C9F269]/15"
@@ -580,7 +742,7 @@ export default function ReviewApp() {
                       <h2 className="font-display text-xl font-bold uppercase tracking-wide text-white">
                         Draft Brief
                       </h2>
-                      <div className="flex items-center gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
                         {briefDirty && (
                           <button
                             className="rounded-full border border-white/15 px-3 py-1 text-neutral-300 transition hover:border-white/30 hover:text-white"
@@ -596,10 +758,16 @@ export default function ReviewApp() {
                           Download .md
                         </button>
                         <button
+                          className="rounded-full border border-white/15 px-3 py-1 text-neutral-300 transition hover:border-white/30 hover:text-white"
+                          onClick={downloadPdf}
+                        >
+                          Download PDF
+                        </button>
+                        <button
                           className="rounded-full bg-[#C9F269] px-3.5 py-1 font-semibold text-[#0A0A0A] transition hover:bg-[#d8fa88]"
                           onClick={() => copy("brief", brief)}
                         >
-                          {copied === "brief" ? "Copied" : "Copy"}
+                          {copied === "brief" ? "Copied" : "Copy as Markdown"}
                         </button>
                       </div>
                     </div>
@@ -645,7 +813,7 @@ export default function ReviewApp() {
                       {rows.map((r, idx) => (
                         <div
                           key={r.id}
-                          className="flex items-center gap-2.5 rounded-full border border-white/10 bg-[#111111] px-3.5 py-2"
+                          className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-[#111111] px-3.5 py-2"
                         >
                           <input
                             type="checkbox"
@@ -657,13 +825,15 @@ export default function ReviewApp() {
                             aria-label="Done"
                             className="h-4 w-4 shrink-0 accent-[#C9F269]"
                           />
-                          <input
+                          <textarea
+                            rows={2}
+                            aria-label="Checklist item"
                             value={r.text}
                             onChange={(e) => {
                               setRows(rows.map((x, j) => (j === idx ? { ...x, text: e.target.value } : x)));
                               setRowsDirty(true);
                             }}
-                            className="w-full bg-transparent text-xs text-neutral-100 outline-none"
+                            className="w-full resize-y bg-transparent text-xs text-neutral-100 outline-none"
                           />
                         </div>
                       ))}
@@ -679,6 +849,8 @@ export default function ReviewApp() {
                     </button>
                   </div>
                 </section>
+
+                </fieldset>
 
                 {/* Questions for the client — timeline pill bars */}
                 <section id="questions" className="scroll-mt-6 rounded-[24px] border border-white/10 bg-[#181818] p-5 sm:p-6">

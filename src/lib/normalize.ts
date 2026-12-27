@@ -39,8 +39,8 @@ export function normalizeWithMap(input: string): Normalized {
         pendingSpace = null;
       }
       const lower = nc.toLowerCase();
-      for (const lc of lower) {
-        out += lc;
+      for (let k = 0; k < lower.length; k++) {
+        out += lower[k];
         map.push([s, e]);
       }
     }

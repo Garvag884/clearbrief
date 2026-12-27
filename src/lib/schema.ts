@@ -16,13 +16,18 @@ export const CATEGORIES = [
   "content_owner",
   "domain_hosting",
   "budget",
+  // Logo & Branding only
+  "file_formats",
+  "colour_type",
+  "usage_rights",
+  "revisions",
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 /** Missing-only derived categories (value stated but not specific enough). */
 export type MissingCategory = Category | "launch_date_exact" | "budget_exact";
 
-export const ProjectType = z.enum(["website", "general"]);
+export const ProjectType = z.enum(["website", "general", "logo_branding"]);
 export type ProjectTypeT = z.infer<typeof ProjectType>;
 
 export const MAX_INPUT_CHARS = 4000;
@@ -31,6 +36,7 @@ export const AnalyzeRequest = z.object({
   text: z.string().trim().min(3, "Paste a client request first.").max(MAX_INPUT_CHARS, `Max ${MAX_INPUT_CHARS} characters.`),
   projectType: ProjectType.default("website"),
   demo: z.boolean().optional(),
+  mode: z.enum(["request", "reply"]).optional(),
 });
 
 /** What the model must return. The model is an extractor, never the authority. */
@@ -59,10 +65,23 @@ export interface ReviewItem {
   priority?: Priority; // Missing only
   note: string;
   flags: string[];
+  exact?: boolean; // code-checked: a specific date/amount is stated
+  negated?: boolean; // code-checked: the client explicitly declined it
+  source?: number; // 0 = original request, n = nth client reply
+}
+
+/** A dropped AI quote that closely resembles the source. A warning, never evidence. */
+export interface NearMiss {
+  category: Category;
+  label: string;
+  proposed: string;
+  closest: string;
+  source?: number;
 }
 
 export interface Analysis {
   items: ReviewItem[];
   rejected: number; // AI candidates discarded because the quote could not be verified
   demo: boolean;
+  nearMisses: NearMiss[];
 }

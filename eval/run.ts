@@ -1,12 +1,13 @@
-/* Real-model evaluation. Needs ANTHROPIC_API_KEY. Run: npm run eval
+/* Real-model evaluation. Needs GEMINI_API_KEY (or ANTHROPIC_API_KEY). Run: npm run eval
  * Compares per-category status with hand labels in eval/samples.json. Writes eval/results.json and eval/FAILURE_LOG.md. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { buildAnalysis } from "../src/lib/analyze";
+import { detectContradictions } from "../src/lib/contradictions";
 import { extractCandidates } from "../src/lib/llm";
-import type { ReviewItem } from "../src/lib/schema";
+import type { ProjectTypeT, ReviewItem } from "../src/lib/schema";
 
-interface Sample { id: string; text: string; labelNote: string; expected: { confirmed: string[]; unclear: string[]; missing: string[]; notApplicable?: string[] } }
-const { universe, samples } = JSON.parse(readFileSync("eval/samples.json", "utf8")) as { universe: string[]; samples: Sample[] };
+interface Sample { id: string; text: string; labelNote: string; expected: { confirmed: string[]; unclear: string[]; missing: string[]; notApplicable?: string[] }; projectType?: ProjectTypeT; contradictions?: number }
+const { universe, logoUniverse, samples } = JSON.parse(readFileSync("eval/samples.json", "utf8")) as { universe: string[]; logoUniverse: string[]; samples: Sample[] };
 
 const DERIVED: Record<string, string> = { launch_date_exact: "launch_date", budget_exact: "budget" };
 function actualStatus(items: ReviewItem[], cat: string): string {
@@ -49,13 +50,16 @@ async function main() {
   const failures: string[] = [];
   for (const s of samples) {
     const t0 = Date.now();
+    const type = s.projectType ?? "website";
     try {
-      const cands = await withRetry(() => extractCandidates(s.text, "website"), s.id);
+      const cands = await withRetry(() => extractCandidates(s.text, type), s.id);
       await sleep(1500);
-      const a = buildAnalysis(s.text, "website", cands);
+      const a = buildAnalysis(s.text, type, cands);
       rejectedTotal += a.rejected;
       const diffs: string[] = [];
-      for (const cat of universe) {
+      const found = detectContradictions([s.text], a.items).length;
+      if (found !== (s.contradictions ?? 0)) diffs.push(`contradictions: expected ${s.contradictions ?? 0}, got ${found}`);
+      for (const cat of type === "logo_branding" ? logoUniverse : universe) {
         const exp = expectedStatus(s, cat), got = actualStatus(a.items, cat);
         total++;
         if (exp === got) correct++;
@@ -63,7 +67,10 @@ async function main() {
           diffs.push(`${cat}: expected ${exp}, got ${got}`);
           if (got === "confirmed") falseConfirmed++;
         }
-        if (exp === "missing" && ["launch_date", "launch_date_exact", "deliverable", "online_ordering"].includes(cat)) { blockingExpected++; if (got === "missing") blockingFound++; }
+        if (exp === "missing" && ["launch_date", "launch_date_exact", "deliverable", "online_ordering"].includes(cat)) {
+          blockingExpected++;
+          if (got === "missing" || got === "unclear") blockingFound++;
+        }
       }
       rows.push({ id: s.id, ms: Date.now() - t0, rejected: a.rejected, diffs });
       if (diffs.length) failures.push(`### ${s.id}\nInput: ${s.text}\nLabel note: ${s.labelNote}\n${diffs.map((d) => `- ${d}`).join("\n")}\n`);

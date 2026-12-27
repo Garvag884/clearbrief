@@ -2,5 +2,6 @@
 - **Runtime AI:** Google Gemini API free tier via Google AI Studio (model from `GEMINI_MODEL`, default `gemini-3.5-flash-lite`) via REST `generateContent`. It only proposes candidate requirements with quotes; code verifies and classifies. Pasted text is sent to Google for processing and is not stored or logged by this app (note: on the Gemini API free tier, Google may use prompts/responses to improve products, so users are advised not to paste confidential data).
 - **Development assistance:** Claude (Anthropic) and Gemini (Google) assisted with code and documents. All output reviewed by the participant.
 - **Libraries:** Next.js, React, TypeScript, Tailwind CSS, Zod, Vitest, tsx (all open source, see package.json).
-- **No external datasets, no copied third-party code.** Sample texts in `eval/samples.json` are written by the participant.
-- **Demo mode** uses canned extraction for one built-in sample and is labelled as such in the UI.
+- **No external datasets, no copied third-party code.** Sample texts S1 to S10 in `eval/samples.json` are written by the participant; S11 to S20 and their labels were drafted by Claude in Round 3 for the participant to review.
+- **Demo mode** uses canned extraction for six built-in samples and their replies, and is labelled as such in the UI.
+- **Round 3:** near-miss warnings, Hinglish hedges, contradiction detection, reply merging, the readiness cue, the printable export and the Logo & Branding type were written with Claude. All of these except the reply extraction are plain deterministic code. Replies go to the same AI provider as the first message. PDF export uses the browser's print dialog (no library). A one-bit "a review was open" flag is kept in sessionStorage for the refresh notice; no client text is stored.

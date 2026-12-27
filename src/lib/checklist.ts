@@ -26,7 +26,21 @@ export const GENERAL: ChecklistEntry[] = [
   { category: "budget", label: "Budget", priority: "Important" },
 ];
 
+export const LOGO_BRANDING: ChecklistEntry[] = [
+  { category: "deliverable", label: "Deliverable", priority: "Blocking" },
+  { category: "business_context", label: "Brand and business context", priority: "Important" },
+  { category: "file_formats", label: "Deliverables and file formats", priority: "Important" },
+  { category: "design_style", label: "Visual style and references", priority: "Important" },
+  { category: "colour_type", label: "Colour and typography preferences", priority: "Important" },
+  { category: "usage_rights", label: "Usage rights and platforms", priority: "Important" },
+  { category: "revisions", label: "Revision rounds", priority: "Important" },
+  { category: "launch_date", label: "Delivery date", priority: "Blocking" },
+  { category: "content_owner", label: "Brand assets and content supplied by", priority: "Important" },
+  { category: "budget", label: "Budget", priority: "Important" },
+];
+
 export function checklistFor(t: ProjectTypeT): ChecklistEntry[] {
+  if (t === "logo_branding") return LOGO_BRANDING;
   return t === "general" ? GENERAL : WEBSITE;
 }
 

@@ -30,9 +30,19 @@ You paste one client message. ClearBrief sorts every requirement into three stat
 From that review it produces, all editable and copyable:
 
 1. an **original-text view** with the quoted evidence highlighted
-2. a **draft brief** (open items say "To be confirmed"), with Copy as Markdown and Download .md
+2. a **draft brief** (open items say "To be confirmed"), with Copy as Markdown, Download .md and Download PDF
 3. a **deliverables checklist**
 4. **prioritised client questions** you can paste into WhatsApp or email
+
+### Round 3 additions
+
+- **Near-miss warnings.** An AI quote that fails the exact check but closely resembles a sentence is shown as "Quote not exact — check original wording", with the real wording. It is never evidence and never Confirmed.
+- **Hinglish hedges.** "shayad", "lagbhag", "dekh lenge", "pata nahi" and others force Unclear. "tak" counts only for budgets ("Friday tak" is a firm date), and "sab kuch", "bahut kuch" and "kuch nahi" are not flagged.
+- **Contradictions.** Code compares budgets, dates and timing, and wanted-vs-declined ordering or booking, across sentences and replies. A firm reply that settles earlier vague wording is not a conflict. You pick the current statement with "Keep this one".
+- **Client replies.** Paste a reply to update the review. Open items close only on an exact, unhedged quote; Confirmed items are never overwritten. A before/after summary shows what changed.
+- **Readiness cue.** "Not ready to quote" while a Blocking topic is Missing or only Unclear, or a contradiction is open. "Ready for preliminary estimate" when only Important details are outstanding (they are listed). "Ready for final quote" when none are.
+- **PDF export.** "Download PDF" opens a clean white print view; choose "Save as PDF" in the print dialog. Allow pop-ups if the browser blocks it. It includes the reviewed evidence, conflicts, checklist and questions, plus your hand-edited brief if you changed it.
+- **Logo & Branding** project type.
 
 Nothing is sent anywhere automatically. The freelancer always has the final say.
 
@@ -43,7 +53,7 @@ The AI is only an extractor. Plain code decides what counts as Confirmed.
 1. **Quote or nothing.** The model must return candidate requirements, each with an exact quote. Server code checks that the quote really exists in the pasted text (after narrow normalisation: Unicode, whitespace, curly quotes and dashes, case). If the quote is not found, the suggestion is **discarded**, never shown as Confirmed. The count of discarded suggestions is shown in the app.
 2. **Hedge detection.** A word list (maybe, not sure, if possible, asap, flexible, modern, a few, and others) runs on the sentence part around the quote. A hedged item is forced to **Unclear**, even if the AI said "confirmed".
 3. **Code-side sanity guards.** A Confirmed quote may not start or end inside a word. Budget, launch date, payment, ordering and hosting items must contain matching wording. The AI's `exact` and `negated` flags are trusted only when the text backs them up. These guards can only demote an item, never promote it.
-4. **Missing is computed, not guessed.** Missing items come from a project-type checklist in code. If a category has no Confirmed or Unclear item, it is Missing. A stated but non-specific date (for example "before Diwali") also creates a Missing "exact launch date".
+4. **Missing is computed, not guessed.** Missing items come from a project-type checklist in code. If a category has no Confirmed or Unclear item, it is Missing. A date without a day and month (for example "tomorrow" or "before Diwali") also creates a Missing "exact launch date".
 5. **Strict schema.** Every model response must pass a Zod schema. Invalid output is retried once, then fails with a clear error. The app never builds a brief from broken output.
 6. **Questions, brief and checklist are templates**, generated from the verified items. The AI does not write them.
 7. **Reviewer controls cannot cheat.** You can move an item between Confirmed and Unclear or remove it. A Missing item can never be made Confirmed, because it has no quote. Items with hedged wording cannot be promoted.
@@ -74,13 +84,13 @@ The model is also told to treat the pasted text as data and ignore any instructi
 ## Features
 
 - Paste one request. No login, no account, no database.
-- Project types: Website and General (a shorter checklist).
+- Project types: Website, General (a shorter checklist) and Logo & Branding.
 - Three statuses with a short explanation on every item.
 - Highlighted evidence in the original text.
 - Editable brief and checklist. A "Sync from items" button appears if you edited them and then changed an item.
 - Prioritised client questions with Copy all.
 - Copy the checklist, copy the brief as Markdown, or download it as `clearbrief-draft.md`.
-- "Try sample" runs a built-in example through the real verifier, even with no API key.
+- "Try sample" and "Use sample reply" run built-in examples through the real verifier, even with no API key.
 - Loading, error and empty states. If the AI service is busy or the free quota is used up, the error says so and offers the sample.
 - Input limit of 4000 characters, a per-IP rate limit, and no logging of the pasted text.
 
@@ -101,10 +111,14 @@ src/lib/checklist.ts           project-type checklists and priorities
 src/lib/outputs.ts             brief, checklist and question templates
 src/lib/prompt.ts              extraction prompt
 src/lib/llm.ts                 provider call, retry on 429/5xx, schema errors with field paths
-src/lib/demo.ts                built-in sample for the demo mode
+src/lib/demo.ts                built-in samples and replies for demo mode
+src/lib/contradictions.ts      deterministic conflict detection
+src/lib/merge.ts               reply merge, change summary, conflict resolution
+src/lib/readiness.ts           quote-readiness calculation
+src/lib/pdf.ts                 printable client page
 src/components/                the UI
 tests/                         unit tests (Vitest)
-eval/                          10 hand-labelled samples, eval runner, failure logs
+eval/                          20 labelled samples, eval runner, failure logs
 docs/                          Round 2 submission notes
 ```
 
@@ -125,12 +139,22 @@ Open `.env.local` and set your **free** Google AI Studio key (create one at http
 LLM_PROVIDER=gemini
 GEMINI_API_KEY=your-key
 GEMINI_MODEL=gemini-3.5-flash-lite
+
+# Optional locally; required for shared production rate limiting.
+UPSTASH_REDIS_REST_URL=https://your-database.upstash.io
+UPSTASH_REDIS_REST_TOKEN=your-upstash-rest-token
 ```
 
 `GEMINI_MODEL` can be any current Gemini model that your key can use. The evaluation below used `gemini-3.5-flash-lite`. Then:
 
 ```bash
 npm run dev        # http://localhost:3000
+```
+
+`npm run eval` does not read `.env.local`. Export the key in your shell first:
+
+```bash
+set -a; source .env.local; set +a; npm run eval
 ```
 
 Never commit `.env.local`. It is in `.gitignore`.
@@ -141,21 +165,23 @@ Never commit `.env.local`. It is in `.gitignore`.
 | `npm run build` | production build |
 | `npm run typecheck` | TypeScript check |
 | `npm test` | run the unit tests |
-| `npm run eval` | run the 10-sample evaluation with the real model (needs a key) |
+| `npm run eval` | run the 20-sample evaluation with the real model (needs a key) |
 
 Without a key, **Try sample** still works.
 
 ## Deploy (free)
 
-Import the GitHub repo into Vercel (Hobby plan), set `GEMINI_API_KEY` and `GEMINI_MODEL` as environment variables, and deploy. No database or auth is needed. After changing environment variables, redeploy.
+The first build downloads two Google Fonts, so it needs internet access.
+
+Import the GitHub repo into Vercel (Hobby plan), set `GEMINI_API_KEY` and `GEMINI_MODEL`, and configure `UPSTASH_REDIS_REST_URL` plus `UPSTASH_REDIS_REST_TOKEN` for shared, atomic sliding-window rate limiting. Create a free Redis database at https://upstash.com/ and copy its REST URL and token. Production analysis requests return a temporary 503 if the shared rate limiter is not configured or is unavailable; this avoids silently downgrading to per-instance protection. Local development can run without Upstash and uses an in-memory limiter. After changing environment variables, redeploy.
 
 ## Tests
 
-`npm test` runs 28 unit tests covering the quote verifier (curly quotes, Devanagari text, altered quotes), hedge forcing Unclear, dropped invalid quotes, Missing priorities, the guards, prompt-injection text, Zod rejection of bad model output, and the provider retry logic.
+`npm test` runs 154+ unit tests covering the quote verifier and near misses, English, Gen Z, romanised Hinglish and Devanagari Hindi hedges (with false positives), contradictions, reply merging, readiness, the Logo & Branding checklist, the guards, prompt injection, printable-page escaping, input limits, provider retries, negation scope, calendar-date checks, edited PDF export and rate-limiter failures. No key or network is needed.
 
-## Evaluation (10 hand-labelled samples)
+## Evaluation (20 labelled samples)
 
-`eval/samples.json` holds 10 requests I wrote and labelled by hand: clear requests, hedged language, vague words, minimal input, and a prompt-injection attempt. For each of 12 categories the eval compares the expected status with the actual one, using the real model.
+`eval/samples.json` holds 20 labelled requests: I wrote and labelled S1 to S10 by hand; S11 to S20 were drafted with Claude in Round 3. **The 20-sample set has not been run against the real model yet**; the figures below are from the earlier 10-sample set (S1 to S10). The added samples cover Hinglish, Gen Z wording, Logo & Branding, contradictions and a non-request. The original ten include clear requests, hedged language, vague words, minimal input, and a prompt-injection attempt. For each of 12 categories the eval compares the expected status with the actual one, using the real model.
 
 Metrics: category accuracy, **false-Confirmed** (an item marked Confirmed that should not be), blocking-gap recall, and pipeline errors.
 
@@ -176,7 +202,7 @@ Remaining failures, not hidden:
 | S7 | `online_ordering` missing, expected Confirmed | "Want an online shop" was treated as the deliverable only. My label is debatable. |
 | S8 | `business_context` Confirmed, expected Missing | "E-commerce site for sneakers" does describe the business. My label is debatable. |
 
-With only 10 hand-labelled samples written by one person, these numbers are a signal, not a benchmark.
+With only 10 scored samples written by one person, these numbers are a signal, not a benchmark.
 
 ## Privacy and AI disclosure
 
@@ -188,10 +214,21 @@ With only 10 hand-labelled samples written by one person, these numbers are a si
 
 ## Known limits
 
-- English first. Hinglish hedge words are planned.
-- One request at a time. No threads of messages.
-- The in-memory rate limit is per server instance.
+- English, romanised Hinglish and Devanagari Hindi. Hedge lists are finite, so unlisted wording can slip through. Devanagari digits in budgets and Hindi feature conflicts are not detected.
+- Negation is matched by clause, not full grammar. Unusual sentence structures can be misread.
+- An exact launch date needs a day and a month (or a full numeric date).
+- Contradiction detection is pattern-based. It misses relative dates ("by Friday", "next month"), number words and other topics such as colours. It can flag two amounts that refer to different things. Two dates inside one sentence are not compared.
+- A reply is read on its own, so a bare "yes" confirms nothing.
+- The review lives in the browser tab. A refresh clears it.
+- Rate limit: 10 requests a minute per IP. Production uses a shared Upstash Redis sliding window and returns 503 if it is missing or unreachable. The in-memory limiter is for local development only.
 - The free Gemini quota is shared and can run out or return 503 at busy times. The app retries and then says so.
+
+## Roadmap
+
+- Run the 20-sample evaluation and publish the failures.
+- Devanagari digits and Hindi feature contradictions.
+- Broader hedge and negation coverage, driven by real failure cases.
+- Client approval flow and version history (optional future additions).
 
 ## Changes from the Round 1 plan
 
@@ -200,12 +237,6 @@ With only 10 hand-labelled samples written by one person, these numbers are a si
 - Failed quotes are dropped and counted, not demoted.
 - Added the code-side guards, a demo sample mode, and Markdown export.
 
-## Round 3 plan (three improvements)
-
-1. **Verified Evidence Hardening:** near-miss "quote not exact" flags, Hinglish hedge words, contradictions across messages.
-2. **Reply-Based Updates:** paste the client's reply and see items move between statuses with a change summary.
-3. **Ready-to-Quote Output:** a completeness cue, one export format, and a logo and branding project type.
-
 ## Author
 
-Garv Agarwala, Team FAQ (solo), Bosscoder School of Technology. Built for CodeUnited India, Round 2.
+Garv Agarwala, Team FAQ (solo), Bosscoder School of Technology. Built for CodeUnited India, Rounds 2 and 3.
