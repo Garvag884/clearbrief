@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildBrief, buildChecklist, buildQuestions, type ChecklistRow } from "@/lib/outputs";
-import { demoSampleFor, pickSample } from "@/lib/demo";
+import { DEMO_SAMPLES, demoSampleFor, pickSample } from "@/lib/demo";
 import { computeGaps } from "@/lib/analyze";
 import { detectContradictions, isConflicted, spanKey, type Contradiction } from "@/lib/contradictions";
 import { applyReply, isRepeat, resolveContradiction, type ReplyDiff } from "@/lib/merge";
@@ -319,6 +319,9 @@ export default function ReviewApp() {
     ] as const
   );
 
+  const home = !result; // start screen: one centred composer
+  const chips = [["Bakery website", 0], ["Gym website", 1], ["Cafe bookings", 2], ["Logo design", 5]] as const;
+
   return (
     <div className="min-h-screen bg-[#0A0A0A] text-[#F5F5F5]">
       <div className="mx-auto max-w-[1380px] px-4 py-5 sm:px-6 lg:px-8">
@@ -332,7 +335,7 @@ export default function ReviewApp() {
             >
               CB
             </a>
-            <nav className="flex flex-wrap items-center gap-2" aria-label="Workspace sections">
+            <nav className={home ? "hidden" : "flex flex-wrap items-center gap-2"} aria-label="Workspace sections">
               <a
                 href="#input"
                 className="flex items-center gap-2 rounded-full border border-white/10 bg-[#181818] px-4 py-2 text-xs font-medium text-neutral-100 transition hover:border-white/25 hover:bg-[#222222]"
@@ -377,7 +380,7 @@ export default function ReviewApp() {
 
         <div className="flex gap-5">
           {/* Slim left icon rail (desktop) */}
-          <aside className="hidden w-12 shrink-0 flex-col items-center justify-between py-2 md:flex" aria-label="Quick navigation">
+          <aside className={`hidden w-12 shrink-0 flex-col items-center justify-between py-2 ${home ? "" : "md:flex"}`} aria-label="Quick navigation">
             <div className="flex flex-col gap-3">
               <a
                 href="#input"
@@ -429,11 +432,11 @@ export default function ReviewApp() {
           {/* Main bento workspace */}
           <main className="min-w-0 flex-1 space-y-6">
             {/* Hero header + pill filter bar */}
-            <section id="input" className="scroll-mt-6 space-y-5">
-              <div className="flex flex-wrap items-end justify-between gap-4">
+            <section id="input" className={home ? "mx-auto flex min-h-[55vh] w-full max-w-3xl flex-col justify-center space-y-6" : "scroll-mt-6 space-y-5"}>
+              <div className={home ? "flex flex-col items-center gap-4 text-center" : "flex flex-wrap items-end justify-between gap-4"}>
                 <div>
-                  <h1 className="font-display text-4xl font-extrabold uppercase tracking-wide text-white sm:text-5xl">
-                    ClearBrief
+                  <h1 className={home ? "bg-gradient-to-r from-[#C9F269] via-[#F5F5F5] to-[#E89D4A] bg-clip-text pb-1 text-3xl font-medium text-transparent sm:text-5xl" : "font-display text-4xl font-extrabold uppercase tracking-wide text-white sm:text-5xl"}>
+                    {home ? "What did your client ask for?" : "ClearBrief"}
                   </h1>
                   <p className="mt-1 text-sm text-neutral-400">
                     Paste one client request. Every <span className="text-[#C9F269]">Confirmed</span> item is backed by an exact quote.
@@ -461,8 +464,8 @@ export default function ReviewApp() {
               </div>
 
               {/* Input card */}
-              <div className="rounded-[24px] border border-white/10 bg-[#181818] p-5 sm:p-6">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className={home ? "rounded-[32px] border border-white/10 bg-[#1b1b1b] p-4 shadow-2xl shadow-black/50 transition focus-within:border-white/30 sm:p-5" : "rounded-[24px] border border-white/10 bg-[#181818] p-5 sm:p-6"}>
+                <div className={home ? "sr-only" : "mb-3 flex flex-wrap items-center justify-between gap-2"}>
                   <label htmlFor="req" className="font-display text-lg font-bold uppercase tracking-wide text-neutral-200">
                     Client Request
                   </label>
@@ -475,8 +478,8 @@ export default function ReviewApp() {
                   value={text}
                   disabled={loading || replyLoading}
                   onChange={(e) => setText(e.target.value)}
-                  rows={5}
-                  className="w-full resize-y rounded-2xl border border-white/10 bg-[#111111] p-4 text-sm leading-relaxed text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-[#C9F269]/70 disabled:cursor-not-allowed disabled:opacity-60"
+                  rows={home ? 3 : 5}
+                  className={`w-full resize-y leading-relaxed text-neutral-100 placeholder:text-neutral-500 outline-none disabled:cursor-not-allowed disabled:opacity-60 ${home ? "bg-transparent px-2 py-1 text-base" : "rounded-2xl border border-white/10 bg-[#111111] p-4 text-sm transition focus:border-[#C9F269]/70"}`}
                   placeholder="Paste the client's vague message here (email, WhatsApp, or DM)…"
                 />
                 {(text.length > MAX_INPUT_CHARS || (text.length > 0 && text.trim().length < 3)) && (
@@ -497,6 +500,7 @@ export default function ReviewApp() {
                   >
                     {loading ? "Analysing…" : "Analyse request"}
                   </button>
+                  {!home && (
                   <button
                     disabled={loading || replyLoading}
                     onClick={() => {
@@ -507,6 +511,7 @@ export default function ReviewApp() {
                   >
                     Try sample
                   </button>
+                  )}
                   {result && (
                     <button
                       onClick={reset}
@@ -532,10 +537,39 @@ export default function ReviewApp() {
                   </div>
                 )}
               </div>
+              {home && (
+                <>
+                  <div className="flex flex-wrap justify-center gap-2" aria-label="Try an example">
+                    {chips.map(([label, n]) => (
+                      <button
+                        key={label}
+                        type="button"
+                        disabled={loading}
+                        onClick={() => {
+                          const v = DEMO_SAMPLES[n].text;
+                          setText(v);
+                          run(true, v);
+                        }}
+                        className="rounded-full border border-white/10 bg-[#181818] px-4 py-2 text-sm text-neutral-300 transition hover:border-white/30 hover:text-white disabled:opacity-40"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-center text-[11px] text-neutral-500">Text is sent to Google Gemini. Nothing is stored by this app.</p>
+                </>
+              )}
             </section>
 
             {/* Empty & loading states */}
-            {!result && !loading && !error && <EmptyPreview />}
+            {home && !loading && !error && (
+              <details className="mx-auto w-full max-w-5xl">
+                <summary className="cursor-pointer text-center text-sm text-neutral-400 hover:text-white">See how it works</summary>
+                <div className="mt-4">
+                  <EmptyPreview />
+                </div>
+              </details>
+            )}
             {loading && (
               <div className="rounded-[24px] border border-white/10 bg-[#181818] px-6 py-5 text-sm text-[#C9F269]" aria-live="polite">
                 Extracting requirements and verifying every quote deterministically…
