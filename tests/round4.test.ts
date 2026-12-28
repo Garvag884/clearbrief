@@ -7,7 +7,8 @@ import { applyReply } from "@/lib/merge";
 import { buildChecklist, buildQuestions } from "@/lib/outputs";
 import { buildPrintHtml } from "@/lib/pdf";
 import { withRules } from "@/lib/rules";
-import type { ProjectTypeT, ReviewItem } from "@/lib/schema";
+import { verifyQuote } from "@/lib/verify";
+import { AnalysisResponse, SAVED_REVIEW_VERSION, SavedReview, type ProjectTypeT, type ReviewItem } from "@/lib/schema";
 
 const { samples } = JSON.parse(readFileSync("eval/samples.json", "utf8")) as {
   samples: { id: string; text: string; projectType?: ProjectTypeT; contradictions?: number; expected: { confirmed: string[] } }[];
@@ -107,5 +108,40 @@ describe("PDF for every project type", () => {
     const html = buildPrintHtml({ items: a.items, rows: buildChecklist(a.items, type), questions: buildQuestions(a.items, type), conflicts: [], status: "s", date: "d", editedBrief: "<x>".repeat(500) });
     for (const h of ["Confirmed scope", "Unclear:", "Missing:", "responsibilities"]) expect(html).toContain(h);
     expect(html).not.toContain("<x>");
+  });
+});
+
+describe("regression fixes (verify, rules, schema, contradictions)", () => {
+  it("rejects substring-only matches inside a longer word", () => {
+    expect(verifyQuote("happy", "app")).toBeNull();
+    expect(verifyQuote("We are happy with the app.", "app")?.text).toBe("app");
+  });
+
+  it("recovers S7 business_context even if the model returned Unclear", async () => {
+    const s7 = byId("S7");
+    const a = await analyze(s7.text, "website", withRules(async () => [
+      { category: "business_context", label: "Handmade candles", quote: "I sell handmade candles on Instagram", status: "unclear", exact: false, negated: false, reason: "unclear" },
+    ]));
+    expect(confirmed(a.items)).toContain("business_context");
+  });
+
+  it("validates AnalysisResponse strictly", () => {
+    expect(AnalysisResponse.safeParse({ items: [{ id: "1", status: "confirmed", category: "not_a_real_cat", label: "x", quote: "abc", start: 0, end: 3, note: "", flags: [] }], rejected: 0, demo: false, nearMisses: [] }).success).toBe(false);
+    expect(AnalysisResponse.safeParse({ items: [{ id: "1", status: "missing", category: "budget", label: "Budget", quote: "abc", start: 0, end: 3, priority: "Blocking", note: "", flags: [] }], rejected: 0, demo: false, nearMisses: [] }).success).toBe(false);
+    expect(AnalysisResponse.safeParse({ items: [{ id: "1", status: "confirmed", category: "budget", label: "Budget", quote: "abc", start: 5, end: 2, note: "", flags: [] }], rejected: 0, demo: false, nearMisses: [] }).success).toBe(false);
+    expect(AnalysisResponse.safeParse({ items: [], rejected: -1, demo: false, nearMisses: [] }).success).toBe(false);
+  });
+
+  it("validates SavedReview version and checklist rows", () => {
+    const base = { version: SAVED_REVIEW_VERSION, text: "Need a website", analysedType: "website", result: { items: [], rejected: 0, demo: false, nearMisses: [] }, items: [], messages: ["Need a website"], nearMisses: [], dropped: 0, resolved: [], brief: "", briefDirty: false, rows: [{ id: "r1", text: "Homepage", confirmed: false }], rowsDirty: false };
+    expect(SavedReview.safeParse(base).success).toBe(true);
+    expect(SavedReview.safeParse({ ...base, version: 999 }).success).toBe(false);
+    expect(SavedReview.safeParse({ ...base, rows: [{ id: "r1", text: 123, confirmed: false }] }).success).toBe(false);
+  });
+
+  it("handles correction chains, multi-reply conflicts, and overlapping colours", () => {
+    expect(detectContradictions(["Launch on 1 April.", "Actually, launch on 10 April.", "Sorry, launch on 20 April."])).toHaveLength(0);
+    expect(detectContradictions(["Budget is 40k.", "We need 5 pages.", "Our budget is 90k."]).map((c) => c.kind)).toEqual(["budget"]);
+    expect(detectContradictions(["Colours should be blue and white.", "Blue colour for buttons."])).toHaveLength(0);
   });
 });

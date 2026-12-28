@@ -86,14 +86,78 @@ export interface Analysis {
   nearMisses: NearMiss[];
 }
 
+export const MISSING_CATEGORIES = [...CATEGORIES, "launch_date_exact", "budget_exact"] as const;
+
+export const ReviewItemSchema = z
+  .object({
+    id: z.string().min(1).max(160),
+    status: z.enum(STATUSES),
+    category: z.enum(MISSING_CATEGORIES),
+    label: z.string().min(1).max(200),
+    quote: z.string().max(600).nullable(),
+    start: z.number().int().min(0).nullable(),
+    end: z.number().int().min(0).nullable(),
+    priority: z.enum(PRIORITIES).optional(),
+    note: z.string().max(500),
+    flags: z.array(z.string().max(80)).max(20),
+    exact: z.boolean().optional(),
+    negated: z.boolean().optional(),
+    source: z.number().int().min(0).max(50).optional(),
+  })
+  .superRefine((item, ctx) => {
+    if (item.status === "missing") {
+      if (item.quote !== null || item.start !== null || item.end !== null) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Missing items cannot carry a quote or span." });
+      }
+      if (!item.priority) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Missing items must include a priority." });
+      }
+    } else if (item.quote !== null) {
+      if (item.start === null || item.end === null || item.end < item.start) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Quoted items must have valid start/end offsets." });
+      }
+    } else if (item.start !== null || item.end !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Offsets require a quote." });
+    }
+  });
+
+export const NearMissSchema = z.object({
+  category: z.enum(CATEGORIES),
+  label: z.string().min(1).max(200),
+  proposed: z.string().max(600),
+  closest: z.string().max(600),
+  source: z.number().int().min(0).max(50).optional(),
+});
+
 /** Client-side check of the API response. */
 export const AnalysisResponse = z.object({
-  items: z.array(z.object({
-    id: z.string(), status: z.enum(STATUSES), category: z.string(), label: z.string(),
-    quote: z.string().nullable(), start: z.number().nullable(), end: z.number().nullable(),
-    note: z.string(), flags: z.array(z.string()),
-  }).passthrough()),
-  rejected: z.number(),
+  items: z.array(ReviewItemSchema).max(80),
+  rejected: z.number().int().min(0).max(200),
   demo: z.boolean(),
-  nearMisses: z.array(z.object({ category: z.string(), label: z.string(), proposed: z.string(), closest: z.string() }).passthrough()),
+  nearMisses: z.array(NearMissSchema).max(40),
+});
+
+export const SAVED_REVIEW_VERSION = 1;
+
+export const ChecklistRowSchema = z.object({
+  id: z.string().min(1).max(160),
+  text: z.string().max(500),
+  confirmed: z.boolean(),
+});
+
+/** Strict validation for tab-local sessionStorage refresh recovery. */
+export const SavedReview = z.object({
+  version: z.literal(SAVED_REVIEW_VERSION),
+  text: z.string().max(MAX_INPUT_CHARS),
+  analysedType: ProjectType,
+  result: AnalysisResponse,
+  items: z.array(ReviewItemSchema).max(80),
+  messages: z.array(z.string().max(MAX_INPUT_CHARS)).min(1).max(50),
+  nearMisses: z.array(NearMissSchema).max(80),
+  dropped: z.number().int().min(0).max(1000),
+  resolved: z.array(z.string().max(200)).max(200),
+  brief: z.string().max(20_000),
+  briefDirty: z.boolean(),
+  rows: z.array(ChecklistRowSchema).max(100),
+  rowsDirty: z.boolean(),
 });

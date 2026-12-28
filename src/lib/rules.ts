@@ -37,6 +37,7 @@ export function ruleCandidates(text: string): CandidateT[] {
 
 export const withRules = (extract: Extractor): Extractor => async (text, projectType) => {
   const model = await extract(text, projectType);
-  const covered = new Set(model.map((c) => c.category));
-  return [...model, ...ruleCandidates(text).filter((c) => !covered.has(c.category))];
+  const confirmed = new Set(model.filter((c) => c.status === "confirmed").map((c) => c.category));
+  const backstop = ruleCandidates(text).filter((c) => !confirmed.has(c.category));
+  return [...backstop, ...model];
 };

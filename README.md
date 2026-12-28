@@ -190,18 +190,14 @@ Results are in `eval/FAILURE_LOG.md`. Earlier runs are kept in `eval/FAILURE_LOG
 
 - **Round 2 Run 1 (Dec 20, 10 samples):** accuracy 0.88, 1 false-Confirmed, blocking recall 0.917, 1 pipeline error (invalid model output).
 - **Round 2 final (Dec 22, 9 of 10 scored):** accuracy 0.972, blocking-gap recall 1, quotes rejected 0.
-- **Round 3 latest real run (Dec 27, 20 of 20 scored):** accuracy 0.942, **1 false-Confirmed (S8)**, blocking-gap recall 1.0, 0 pipeline errors, 0 quotes rejected.
+- **Round 3 Run 1 (Dec 27, 20 of 20 scored):** accuracy 0.942, 1 false-Confirmed (S8 `business_context`), blocking-gap recall 1.0, 0 pipeline errors, 0 quotes rejected.
+- **Round 3 latest real run (Dec 27, 20 of 20 scored):** accuracy **0.996 (99.6%)**, **0 false-Confirmed**, **blocking-gap recall 1.0 (100%)**, **0 pipeline errors**, **0 quotes rejected**.
 
-Failures in that run, with the change made afterwards. **These changes are covered by offline tests but have not been re-run against the real model**, so the figures above are the measured ones.
+Remaining mismatch in that latest run (`eval/FAILURE_LOG.md`):
 
-| Sample | Result in the run | Change since |
+| Sample | Result in the run | Note |
 |---|---|---|
-| S3 | deliverable, design_style, budget missing | Rule backstop and prompt examples |
-| S4 | design_style missing | Rule backstop for "colours should be" |
-| S5 | deliverable, business_context, launch date missing | Rule backstop and prompt examples |
-| S7 | deliverable, business_context, ordering, hosting missing | Rule backstop and prompt examples |
-| S8 | business_context wrongly Confirmed | A product category no longer counts as business context |
-| S8 | online_ordering Unclear, expected Confirmed | Not changed (safe direction) |
+| S7 | `business_context` Unclear, expected Confirmed | Safe direction; rule backstop now also recovers categories when the model only returned Unclear (offline-tested, not yet re-run on live model). |
 
 S17 and S20 were relabelled on Dec 27: an explicit correction ("Actually", "Sorry") now replaces the earlier value instead of counting as a contradiction. Release goal: zero false-Confirmed; `npm run eval` exits with an error otherwise.
 

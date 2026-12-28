@@ -117,7 +117,8 @@ describe("adversarial input", () => {
 describe("code-side guards on AI output", () => {
   it("quote cutting a word in half cannot be Confirmed", () => {
     const a = buildAnalysis("need website now", "website", [c({ category: "deliverable", quote: "need web" })], false);
-    expect(a.items.find((i) => i.category === "deliverable" && i.status !== "missing")?.status).toBe("unclear");
+    expect(a.rejected).toBe(1);
+    expect(a.items.some((i) => i.category === "deliverable" && i.status === "confirmed")).toBe(false);
   });
   it("budget item whose quote has no money wording is demoted", () => {
     const t = "I run a bakery in Pune and need a site.";

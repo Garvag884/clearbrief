@@ -8,7 +8,7 @@ import { applyReply, isRepeat, resolveContradiction, type ReplyDiff } from "@/li
 import { buildPrintHtml } from "@/lib/pdf";
 import { readiness } from "@/lib/readiness";
 import { Conflicts, EmptyPreview, NearMisses, ReadinessBadge, ReplyPanel } from "./ReviewExtras";
-import { AnalysisResponse, MAX_INPUT_CHARS, type Analysis, type NearMiss, type Priority, type ProjectTypeT, type ReviewItem } from "@/lib/schema";
+import { AnalysisResponse, MAX_INPUT_CHARS, SAVED_REVIEW_VERSION, SavedReview, type Analysis, type NearMiss, type Priority, type ProjectTypeT, type ReviewItem } from "@/lib/schema";
 
 const STATUS_STYLE = {
   confirmed: {
@@ -146,33 +146,26 @@ export default function ReviewApp() {
 
   useEffect(() => {
     try {
-      const d = JSON.parse(sessionStorage.getItem(SAVE_KEY) ?? "null");
-      const validType = d && (d.analysedType === "website" || d.analysedType === "general" || d.analysedType === "logo_branding");
-      if (
-        d &&
-        validType &&
-        typeof d.text === "string" &&
-        typeof d.brief === "string" &&
-        typeof d.dropped === "number" &&
-        AnalysisResponse.safeParse(d.result).success &&
-        Array.isArray(d.items) &&
-        Array.isArray(d.messages) &&
-        Array.isArray(d.rows) &&
-        Array.isArray(d.nearMisses) &&
-        Array.isArray(d.resolved)
-      ) {
+      const raw = JSON.parse(sessionStorage.getItem(SAVE_KEY) ?? "null");
+      const parsed = SavedReview.safeParse(raw);
+      if (parsed.success) {
+        const d = parsed.data;
         setText(d.text); setProjectType(d.analysedType); setAnalysedType(d.analysedType); setResult(d.result);
         setItems(d.items); setMessages(d.messages); setNearMisses(d.nearMisses); setDropped(d.dropped); setResolved(d.resolved);
-        setBrief(d.brief); setBriefDirty(Boolean(d.briefDirty)); setRows(d.rows); setRowsDirty(Boolean(d.rowsDirty));
+        setBrief(d.brief); setBriefDirty(d.briefDirty); setRows(d.rows); setRowsDirty(d.rowsDirty);
         setRestored(true);
+      } else if (raw !== null) {
+        sessionStorage.removeItem(SAVE_KEY);
       }
-    } catch {}
+    } catch {
+      try { sessionStorage.removeItem(SAVE_KEY); } catch {}
+    }
     setHydrated(true);
   }, []);
   useEffect(() => {
     if (!hydrated) return;
     try {
-      if (result) sessionStorage.setItem(SAVE_KEY, JSON.stringify({ text, analysedType, result, items, messages, nearMisses, dropped, resolved, brief, briefDirty, rows, rowsDirty }));
+      if (result) sessionStorage.setItem(SAVE_KEY, JSON.stringify({ version: SAVED_REVIEW_VERSION, text, analysedType, result, items, messages, nearMisses, dropped, resolved, brief, briefDirty, rows, rowsDirty }));
       else sessionStorage.removeItem(SAVE_KEY);
     } catch {}
   }, [hydrated, text, analysedType, result, items, messages, nearMisses, dropped, resolved, brief, briefDirty, rows, rowsDirty]);

@@ -18,13 +18,18 @@ export function verifyQuote(original: string, quote: string): VerifiedQuote | nu
   const q = normalizePlain(quote);
   if (q.length < MIN_QUOTE_CHARS) return null;
   const src = normalizeWithMap(original);
-  let idx = src.text.indexOf(q);
-  if (idx < 0) return null;
-  // Prefer a whole-word occurrence ("app" must not match inside "happy").
+  const first = src.text.indexOf(q);
+  if (first < 0) return null;
+  // Require a whole-word occurrence ("app" must not match inside "happy").
   const word = /[\p{L}\p{M}\p{N}]/u;
-  for (let i = idx; i >= 0; i = src.text.indexOf(q, i + 1)) {
-    if (!word.test(src.text[i - 1] ?? "") && !word.test(src.text[i + q.length] ?? "")) { idx = i; break; }
+  let idx = -1;
+  for (let i = first; i >= 0; i = src.text.indexOf(q, i + 1)) {
+    if (!word.test(src.text[i - 1] ?? "") && !word.test(src.text[i + q.length] ?? "")) {
+      idx = i;
+      break;
+    }
   }
+  if (idx < 0) return null;
   const start = src.map[idx][0];
   const end = src.map[idx + q.length - 1][1];
   return { text: original.slice(start, end), start, end };
