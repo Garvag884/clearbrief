@@ -1,12 +1,22 @@
 import "./globals.css";
 import type { Metadata } from "next";
-import { Barlow_Condensed, Inter } from "next/font/google";
+import localFont from "next/font/local";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-const display = Barlow_Condensed({
-  subsets: ["latin"],
-  weight: ["600", "700", "800"],
+const inter = localFont({
+  src: [
+    { path: "../../public/fonts/inter-regular.otf", weight: "400", style: "normal" },
+    { path: "../../public/fonts/inter-medium.otf", weight: "500", style: "normal" },
+    { path: "../../public/fonts/inter-semibold.otf", weight: "600", style: "normal" },
+    { path: "../../public/fonts/inter-bold.otf", weight: "700", style: "normal" },
+  ],
+  variable: "--font-inter",
+  display: "swap",
+});
+const display = localFont({
+  src: "../../public/fonts/inter-display-bold.otf",
   variable: "--font-display",
+  weight: "700",
+  display: "swap",
 });
 
 export const metadata: Metadata = {

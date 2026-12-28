@@ -30,7 +30,38 @@ const CALENDAR_DATE = new RegExp(
   "iu",
 );
 const AMOUNT = /[\d०-९]|\b(one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|lakh|crore)\b|हजार|हज़ार|लाख|करोड़/i;
-const isExact = (category: Category, quote: string) => (category === "launch_date" ? CALENDAR_DATE : AMOUNT).test(quote);
+const MONTH_INDEX: Record<string, number> = { jan:0,january:0,feb:1,february:1,mar:2,march:2,apr:3,april:3,may:4,jun:5,june:5,jul:6,july:6,aug:7,august:7,sep:8,sept:8,september:8,oct:9,october:9,nov:10,november:10,dec:11,december:11 };
+function hasValidCalendarDate(quote: string): boolean {
+  const m = quote.match(CALENDAR_DATE);
+  if (!m) return false;
+  const value = m[0].replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+  const iso = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) {
+    const [, y, mo, d] = iso.map(Number);
+    const date = new Date(Date.UTC(y, mo - 1, d));
+    return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d;
+  }
+  const numeric = value.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/);
+  if (numeric) {
+    const d = Number(numeric[1]), mo = Number(numeric[2]), y0 = Number(numeric[3]);
+    const y = numeric[3].length === 2 ? (y0 >= 70 ? 1900 + y0 : 2000 + y0) : y0;
+    const date = new Date(Date.UTC(y, mo - 1, d));
+    return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d;
+  }
+  const dayFirst = value.match(/^(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([\p{L}\p{M}]+)$/iu);
+  const monthFirst = value.match(/^([\p{L}\p{M}]+)\s+(\d{1,2})(?:st|nd|rd|th)?$/iu);
+  if (dayFirst || monthFirst) {
+    const day = Number(dayFirst?.[1] ?? monthFirst?.[2]);
+    const monthText = (dayFirst?.[2] ?? monthFirst?.[1] ?? "").toLowerCase();
+    const hindiMonths: Record<string, number> = { "जनवरी":0,"फरवरी":1,"फ़रवरी":1,"मार्च":2,"अप्रैल":3,"मई":4,"जून":5,"जुलाई":6,"अगस्त":7,"सितंबर":8,"अक्टूबर":9,"नवंबर":10,"दिसंबर":11 };
+    const month = MONTH_INDEX[monthText.slice(0, 3)] ?? MONTH_INDEX[monthText] ?? hindiMonths[monthText];
+    if (month === undefined) return false;
+    const date = new Date(Date.UTC(2024, month, day));
+    return date.getUTCMonth() === month && date.getUTCDate() === day;
+  }
+  return false;
+}
+const isExact = (category: Category, quote: string) => (category === "launch_date" ? hasValidCalendarDate(quote) : AMOUNT.test(quote));
 const CATEGORY_EVIDENCE: Partial<Record<Category, RegExp>> = {
   deliverable: /\b(website|site|web ?page|landing|portfolio|app|logo|brand|identity|mark|shop|store|blog|portal|platform|storefront|ecommerce|e-commerce|redesign|build|develop|banana|banani|banwana|banwani)\b|वेबसाइट|साइट|लोगो|ब्रांड|ऐप/i,
   business_context: /\b(run|own|bakery|cafe|restaurant|shop|store|dukaan|dukan|vyapar|karobar|studio|agency|clinic|gym|brand|startup|business|company|coach|coaching|class(?:es)?|tuition|tutor|salon|hotel|freelanc|e-?commerce|b2b|b2c|saas|tool|product|audience|customers?|clients?|grahak|sneakers?|jewel|cloth|food|fitness|edtech|fintech|real ?estate|sell|make|offer|serve|founder|dentist|school|academy|photographer|wedding|boutique|ngo|trust|charity|non-?profit|chalata|chalate|chalati)\b|बेकरी|दुकान|बिजनेस|कंपनी|स्टार्टअप|क्लीनिक|सैलून|ब्रांड|ग्राहक|कैफे|रेस्टोरेंट/i,
@@ -52,7 +83,7 @@ const CATEGORY_EVIDENCE: Partial<Record<Category, RegExp>> = {
 };
 
 // "E-commerce site for sneakers" names the product to build, not who the client is.
-const IDENTIFIES = /\b(?:i|i'm|we|we're|my|our|hum|hamara|hamari|humari|humara|mera|meri|apni|apna|called|business|company|brand|clinic|gym|cafe|restaurant|bakery|studio|agency|school|academy|boutique|salon|startup|ngo|hotel|coaching|photographer|customers?|audience)\b|मेरा|मेरी|हमारा|हमारी|अपनी|अपना/i;
+const IDENTIFIES = /\b(?:my|our|humara|hamara|hamari|humari|mera|meri|apni|apna|called|business|company|brand|clinic|gym|cafe|restaurant|bakery|studio|agency|school|academy|boutique|salon|startup|ngo|hotel|coaching|photographer|customers?|audience|sell|run|own|operate|serve|offer|make|founder)\b|मेरा|मेरी|हमारा|हमारी|अपनी|अपना/i;
 const productOnly = (clause: string) => /\b(?:site|website|app|shop|store|landing page)\b/i.test(clause) && !IDENTIFIES.test(clause);
 
 const ORDER = { confirmed: 0, unclear: 1, missing: 2 } as const;

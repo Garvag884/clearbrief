@@ -12,15 +12,15 @@ export interface Contradiction {
 }
 
 /** One budget, date or yes/no mention. `span` is its sentence; [from,to) is the matched wording. */
-interface Mention { span: Span; from: number; to: number; key: string; lo?: number; hi?: number; currency?: string; negated?: boolean }
+interface Mention { span: Span; from: number; to: number; key: string; lo?: number; hi?: number; currency?: string; negated?: boolean; scope?: string }
 
 // Hindi units, with or without the nukta (precomposed or combining).
 const HI_UNITS = "हज(?:\\u093C)?ार|ह\\u095Bार|लाख|करोड(?:\\u093C)?|करो\\u095C";
 const UNITS = `k|lakhs?|lacs?|crores?|thousand|hazaa?r|${HI_UNITS}`;
 const MONEY = new RegExp(`(₹|\\$|\\brs\\.?\\s?|\\binr\\s?)?\\s?(\\d+(?:,\\d+)*(?:\\.\\d+)?)\\s?(${UNITS})?(?![\\p{L}\\d])(\\s?(?:rupees|dollars|usd|inr|रुपये|रुपए))?`, "giu");
-const RANGE = new RegExp(`(\\d+(?:\\.\\d+)?)\\s?(?:-|–|to|and|se|से)\\s?₹?(?=\\d+(?:\\.\\d+)?\\s?(k|lakhs?|lacs?|crores?|${HI_UNITS})(?![\\p{L}]))`, "giu");
+const RANGE = new RegExp(`(\\d+(?:\\.\\d+)?)\\s?(k|lakhs?|lacs?|crores?|thousand|${HI_UNITS})?\\s?(?:-|–|to|and|se|से)\\s?₹?(\\d+(?:\\.\\d+)?)\\s?(k|lakhs?|lacs?|crores?|thousand|${HI_UNITS})(?![\\p{L}])`, "giu");
 const BUDGET_CONTEXT = /budget|spend|afford|\bpay\b|kharcha?|\bpaisa\b|\bpaise\b|rupaye?|₹|\$|\brs\b|\binr\b|rupees|dollars|go up to|we can do|बजट|रुपये|रुपए|खर्च/i;
-const SCALE: Record<string, number> = { k: 1e3, thousand: 1e3, hazar: 1e3, hazaar: 1e3, lakh: 1e5, lac: 1e5, crore: 1e7, "हजार": 1e3, "लाख": 1e5, "करोड": 1e7 };
+const SCALE: Record<string, number> = { k: 1e3, thousand: 1e3, hazar: 1e3, hazaar: 1e3, lakh: 1e5, lac: 1e5, crore: 1e7, "हजार": 1e3, "हज़ार": 1e3, "लाख": 1e5, "करोड": 1e7, "करोड़": 1e7, "करोड़": 1e7 };
 const scaleOf = (s?: string) => (s ? SCALE[s.normalize("NFKC").replace(/\u093C/g, "").toLowerCase().replace(/(lakh|lac|crore)s$/, "$1")] ?? 1 : 1);
 
 const MONTH = "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?";
@@ -42,7 +42,7 @@ const UNDECIDED = /not sure|unsure|not decided|haven'?t decided|pata nahi|maloom
 // A later, firm sentence that says it is a correction replaces the earlier one instead of conflicting with it.
 const CORRECTION = /^\W*(?:(?:hi|hey|also|oh)[, ]+)?(?:actually|sorry|correction|scratch that|ignore that|change of plan|update:)|\binstead\b|\bchanged? (?:it|that|the [\w ]+?) to\b/i;
 const NUMBERS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-const PAGES = /\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)[ -]?pages?\b/gi;
+const PAGES = /(?<![\p{L}\p{N}])(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)(?:\s*[-–]\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten))?[ -]?pages?\b/giu;
 const COLOURS = /\b(?:black|white|blue|red|green|yellow|gold|pink|purple|orange|brown|gr[ae]y|teal|navy)s?\b/gi;
 const STYLES: Array<[string, RegExp, RegExp]> = [
   ["theme", /\bdark (?:theme|mode|design)\b/i, /\blight (?:theme|mode|design)\b/i],
@@ -60,7 +60,7 @@ export const isConflicted = (i: ReviewItem, conflicts: Contradiction[]) =>
 
 function sentences(text: string, source: number): Span[] {
   const out: Span[] = [];
-  for (const m of text.matchAll(/(?:[^.!?\n]|[.!?](?!\s|$))+/g)) {
+  for (const m of text.matchAll(/(?:[^.!?\n।]|[.!?](?!\s|$))+/g)) {
     const quote = m[0].trim();
     if (!quote) continue;
     const start = m.index + m[0].indexOf(quote);
@@ -104,23 +104,29 @@ function scan(messages: string[], items: ReviewItem[], ignored: string[]) {
       const at = (from: number, len: number) => ({ span, from: span.start + from, to: span.start + from + len });
 
       if (BUDGET_CONTEXT.test(s) || has("budget")) {
-        const amounts: number[] = [];
-        let first = -1, last = 0, currency = "";
-        const add = (v: number, from: number, len: number) => {
-          amounts.push(v);
-          if (first < 0 || from < first) first = from;
-          last = Math.max(last, from + len);
+        // Devanagari digits map one-for-one to ASCII, preserving regex offsets.
+        const numericText = s.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+        const localScope = (index: number) => {
+          const left = Math.max(numericText.lastIndexOf(";", index), numericText.lastIndexOf(",", index), numericText.lastIndexOf("।", index), numericText.lastIndexOf(".", index)) + 1;
+          const ends = [numericText.indexOf(";", index), numericText.indexOf(",", index), numericText.indexOf("।", index), numericText.indexOf(".", index)].filter((n) => n >= 0);
+          const right = ends.length ? Math.min(...ends) : numericText.length;
+          const clause = numericText.slice(left, right);
+          return /(?:\b(advance|deposit|upfront|down payment|initial payment)\b|अग्रिम|एडवांस)/i.test(clause) ? "advance" : "budget";
         };
-        for (const m of s.matchAll(RANGE)) add(Number(m[1]) * scaleOf(m[2]), m.index, m[0].length);
-        for (const m of s.matchAll(MONEY)) {
+        const rangeSpans: Array<[number, number]> = [];
+        for (const m of numericText.matchAll(RANGE)) {
+          const unit = m[4] || m[2];
+          const first = Number(m[1].replace(/,/g, "")) * scaleOf(unit);
+          const second = Number(m[3].replace(/,/g, "")) * scaleOf(unit);
+          rangeSpans.push([m.index, m.index + m[0].length]);
+          money.push({ ...at(m.index, m[0].length), key: `${Math.min(first, second)}-${Math.max(first, second)}`, lo: Math.min(first, second), hi: Math.max(first, second), scope: localScope(m.index) });
+        }
+        for (const m of numericText.matchAll(MONEY)) {
+          if (rangeSpans.some(([start, end]) => m.index < end && m.index + m[0].length > start)) continue;
           const value = Number(m[2].replace(/,/g, "")) * scaleOf(m[3]);
           if (!(m[1] || m[3] || m[4] || (/budget|बजट/i.test(s) && value >= 1000))) continue;
-          if (/\$|dollar|usd/i.test(`${m[1] ?? ""}${m[4] ?? ""}`)) currency = "usd";
-          add(value, m.index, m[0].length);
-        }
-        if (amounts.length) {
-          const lo = Math.min(...amounts), hi = Math.max(...amounts);
-          money.push({ ...at(first, last - first), key: `${currency}${lo}-${hi}`, lo, hi, currency });
+          const currency = /\$|dollar|usd/i.test(`${m[1] ?? ""}${m[4] ?? ""}`) ? "usd" : "";
+          money.push({ ...at(m.index, m[0].length), key: `${currency}${value}`, lo: value, hi: value, currency, scope: localScope(m.index) });
         }
       }
 
@@ -137,12 +143,29 @@ function scan(messages: string[], items: ReviewItem[], ignored: string[]) {
       }
 
       for (const m of s.matchAll(PAGES)) {
-        const n = NUMBERS.indexOf(m[1].toLowerCase()) + 1 || Number(m[1]);
-        pages.push({ ...at(m.index, m[0].length), key: String(n) });
+        const number = (v: string) => NUMBERS.indexOf(v.toLowerCase()) + 1 || Number(v);
+        const lo = number(m[1]), hi = m[2] ? number(m[2]) : lo;
+        const phaseMentions = [...s.matchAll(/\bphase\s+(one|two|three|four|five|\d+)\b/gi)];
+        const nearestPhase = phaseMentions.sort((a, b) => Math.abs(a.index - m.index) - Math.abs(b.index - m.index))[0];
+        const phase = nearestPhase && Math.abs(nearestPhase.index - m.index) < 45 ? nearestPhase[1].toLowerCase() : "all";
+        pages.push({ ...at(m.index, m[0].length), key: `${Math.min(lo, hi)}-${Math.max(lo, hi)}`, lo: Math.min(lo, hi), hi: Math.max(lo, hi), scope: phase });
       }
-      const hues = /colou?r|theme|palette/i.test(s) && !/\b(?:no|not|don'?t|avoid)\b/i.test(s) ? [...s.matchAll(COLOURS)] : [];
-      if (hues.length) colours.push({ ...at(hues[0].index, hues[0][0].length), key: hues.map((m) => m[0].toLowerCase().replace(/s$/, "")).join(",") });
+      const hues = !/\b(?:no|not|don'?t|avoid)\b/i.test(s) ? [...s.matchAll(COLOURS)] : [];
+      for (const h of hues) {
+        const before = s.slice(Math.max(0, h.index - 32), h.index);
+        const after = s.slice(h.index + h[0].length, Math.min(s.length, h.index + h[0].length + 32));
+        const beforeElements = [...before.matchAll(/\b(header|heading|text|body|background|buttons?|links?|footer|logo|navigation|nav)\b/gi)];
+        const beforeElement = beforeElements.length ? { name: beforeElements[beforeElements.length - 1][1].toLowerCase(), distance: before.length - beforeElements[beforeElements.length - 1].index! } : null;
+        const afterElementMatch = after.match(/\b(header|heading|text|body|background|buttons?|links?|footer|logo|navigation|nav)\b/i);
+        const afterElement = afterElementMatch ? { name: afterElementMatch[1].toLowerCase(), distance: afterElementMatch.index! } : null;
+        const element = !beforeElement ? afterElement?.name : !afterElement ? beforeElement.name : beforeElement.distance <= afterElement.distance ? beforeElement.name : afterElement.name;
+        const scope = element ?? "global";
+        if (scope === "global" && !/colou?r|theme|palette/i.test(s)) continue;
+        colours.push({ ...at(h.index, h[0].length), key: h[0].toLowerCase().replace(/s$/, ""), scope });
+      }
       for (const [name, one, other] of STYLES) {
+        // Style adjectives attached to a product/business noun are not automatically website design directions.
+        if (!/\b(website|web ?site|site|design|theme|brand|look|style|visual|ui|interface)\b/i.test(s)) continue;
         for (const [side, re] of [["a", one], ["b", other]] as const) {
           const m = s.match(re);
           if (m && !NEG_BEFORE.test(s.slice(0, m.index))) styles.push({ ...at(m.index!, m[0].length), key: `${name}:${side}` });
@@ -173,11 +196,12 @@ function scan(messages: string[], items: ReviewItem[], ignored: string[]) {
   const out: Contradiction[] = [];
   const replaced: Contradiction[] = [];
   const hedged = (m: Mention, c: Category) => hedgeFlags(messages[m.span.source], m.from, m.to, c).length > 0;
-  const compare = (list: Mention[], kind: Contradiction["kind"], cats: (a: Mention) => Category[], differs: (a: Mention, b: Mention) => string | null) => {
+  const compare = (list: Mention[], kind: Contradiction["kind"], cats: (a: Mention) => Category[], differs: (a: Mention, b: Mention) => string | null, compatible: (a: Mention, b: Mention) => boolean = (a, b) => (a.scope ?? "") === (b.scope ?? "")) => {
     list.forEach((a, i) => {
       for (const b of list.slice(i + 1)) {
         if ([a, b].some((m) => ignored.includes(spanKey(kind, m.span)))) continue;
         if (a.span.source === b.span.source && a.span.start === b.span.start) continue;
+        if (!compatible(a, b)) continue;
         const message = differs(a, b);
         if (!message) continue;
         const categories = cats(a);
@@ -191,13 +215,17 @@ function scan(messages: string[], items: ReviewItem[], ignored: string[]) {
   };
 
   compare(money, "budget", () => ["budget"], (a, b) =>
-    a.currency !== b.currency || a.hi! < b.lo! || b.hi! < a.lo! ? "Different budget amounts" : null);
+    (a.currency ?? "") !== (b.currency ?? "") || a.hi! < b.lo! || b.hi! < a.lo! ? "Different budget amounts" : null,
+    (a, b) => (a.scope ?? "budget") === (b.scope ?? "budget"));
   compare(dates, "date", () => ["launch_date"], (a, b) => (a.key !== b.key ? "Conflicting timing" : null));
   compare(features, "feature", (a) => FEATURES.find((f) => f[0] === a.key)![2], (a, b) =>
     a.key === b.key && a.negated !== b.negated ? `Both wanted and declined: ${a.key}` : null);
-  compare(pages, "pages", () => ["pages"], (a, b) => (a.key !== b.key ? "Different page counts" : null));
+  compare(pages, "pages", () => ["pages"], (a, b) =>
+    a.hi! < b.lo! || b.hi! < a.lo! ? "Different page counts" : null,
+    (a, b) => (a.scope ?? "all") === (b.scope ?? "all"));
   compare(colours, "design", () => ["design_style", "colour_type"], (a, b) =>
-    a.key.split(",").some((c) => b.key.split(",").includes(c)) ? null : "Different colour preferences");
+    a.key === b.key ? null : "Different colour preferences",
+    (a, b) => (a.scope ?? "global") === (b.scope ?? "global"));
   compare(styles, "design", () => ["design_style"], (a, b) => {
     const [x, i] = a.key.split(":"), [y, j] = b.key.split(":");
     return x === y && i !== j ? `Opposite style requests: ${x}` : null;

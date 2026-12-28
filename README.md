@@ -172,13 +172,13 @@ Without a key, **Try sample** still works.
 
 ## Deploy (free)
 
-The first build downloads two Google Fonts, so it needs internet access.
+Fonts are self-hosted in `public/fonts`; builds do not need Google Fonts or a font download.
 
 Import the GitHub repo into Vercel (Hobby plan), set `GEMINI_API_KEY` and `GEMINI_MODEL`, and configure `UPSTASH_REDIS_REST_URL` plus `UPSTASH_REDIS_REST_TOKEN` for shared, atomic sliding-window rate limiting. Create a free Redis database at https://upstash.com/ and copy its REST URL and token. Production analysis requests return a temporary 503 if the shared rate limiter is not configured or is unavailable; this avoids silently downgrading to per-instance protection. Local development can run without Upstash and uses an in-memory limiter. After changing environment variables, redeploy.
 
 ## Tests
 
-`npm test` runs 189 unit tests covering the quote verifier and near misses, English, Gen Z, romanised Hinglish and Devanagari Hindi hedges (with false positives), contradictions, reply merging, readiness, the Logo & Branding checklist, the guards, prompt injection, printable-page escaping, input limits, provider retries, negation scope, calendar-date checks, edited PDF export and rate-limiter failures. No key or network is needed.
+`npm test` runs 200+ unit tests covering the quote verifier and near misses, English, Gen Z, romanised Hinglish and Devanagari Hindi hedges (with false positives), contradictions, reply merging, readiness, the Logo & Branding checklist, the guards, prompt injection, printable-page escaping, input limits, provider retries, negation scope, calendar-date checks, edited PDF export and rate-limiter failures. No key or network is needed.
 
 ## Evaluation (20 labelled samples)
 
@@ -191,17 +191,9 @@ Results are in `eval/FAILURE_LOG.md`. Earlier runs are kept in `eval/FAILURE_LOG
 - **Round 2 Run 1 (Dec 20, 10 samples):** accuracy 0.88, 1 false-Confirmed, blocking recall 0.917, 1 pipeline error (invalid model output).
 - **Round 2 final (Dec 22, 9 of 10 scored):** accuracy 0.972, blocking-gap recall 1, quotes rejected 0.
 - **Round 3 Run 1 (Dec 27, 20 of 20 scored):** accuracy 0.942, 1 false-Confirmed (S8 `business_context`), blocking-gap recall 1.0, 0 pipeline errors, 0 quotes rejected.
-- **Round 3 latest real run (Dec 27, 20 of 20 scored):** accuracy **0.996 (99.6%)**, **0 false-Confirmed**, **blocking-gap recall 1.0 (100%)**, **0 pipeline errors**, **0 quotes rejected**.
+- **Latest recorded real-model run (Dec 28, 20 of 20 scored):** accuracy **0.988 (98.8%)**, **0 false-Confirmed**, **blocking-gap recall 1.0 (100%)**, **0 pipeline errors**, **0 quotes rejected**. The 99.6% figure in older copies of this README was stale and has been corrected.
 
-Remaining mismatch in that latest run (`eval/FAILURE_LOG.md`):
-
-| Sample | Result in the run | Note |
-|---|---|---|
-| S7 | `business_context` Unclear, expected Confirmed | Safe direction; rule backstop now also recovers categories when the model only returned Unclear (offline-tested, not yet re-run on live model). |
-
-S17 and S20 were relabelled on Dec 27: an explicit correction ("Actually", "Sorry") now replaces the earlier value instead of counting as a contradiction. Release goal: zero false-Confirmed; `npm run eval` exits with an error otherwise.
-
-With 20 samples written in-project, these numbers are a signal, not a benchmark.
+Remaining mismatches in that latest run are listed in `eval/FAILURE_LOG.md`. This 20-sample score is a signal, not a benchmark: the examples were written and iterated on during development and are not an independent holdout. Have someone unfamiliar with the implementation write and label a small set of unseen client messages before treating the score as representative. `eval/regression_samples.json` contains adversarial edge cases; `npm run eval` checks those deterministic regressions as well as the model-labelled sample set. Release goal: zero false-Confirmed and zero deterministic regression failures; `npm run eval` exits with an error otherwise.
 
 ## Privacy and AI disclosure
 
@@ -213,21 +205,20 @@ With 20 samples written in-project, these numbers are a signal, not a benchmark.
 
 ## Known limits
 
-- English, romanised Hinglish and Devanagari Hindi. Hedge lists are finite, so unlisted wording can slip through. Devanagari digits in budgets and Hindi feature conflicts are not detected.
+- English, romanised Hinglish and Devanagari Hindi. Hedge lists are finite, so unlisted wording can slip through. Devanagari digits are supported for budget-conflict comparisons; Hindi feature conflict grammar remains limited.
 - Negation is matched by clause, not full grammar. Unusual sentence structures can be misread.
 - An exact launch date needs a day and a month (or a full numeric date).
-- Contradiction detection is pattern-based. It misses relative dates ("by Friday", "next month"), and contradictions outside budgets, dates, pages, colours, styles, deliverables and ordering. It can flag two amounts that refer to different things. Two dates inside one sentence are not compared.
+- Contradiction detection is pattern-based. It misses relative dates ("by Friday", "next month"), and contradictions outside budgets, dates, pages, colours, styles, deliverables and ordering. Budget comparisons separate an advance/deposit from the project budget; page counts are scoped by phase and ranges; colour conflicts are scoped by page element. Unseen wording can still require human review.
 - A reply is read on its own, so a bare "yes" confirms nothing.
 - The review is kept in one browser tab only; there is no account or history. Undo covers the latest reply only.
-- Rate limit: 10 requests a minute per IP. Production uses a shared Upstash Redis sliding window and returns 503 if it is missing or unreachable. The in-memory limiter is for local development only.
+- Security response headers include HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy and a restrictive Permissions-Policy. Rate limit: 10 requests a minute per IP. Production uses a shared Upstash Redis sliding window and returns 503 if it is missing or unreachable. The in-memory limiter is for local development only.
 - The free Gemini quota is shared and can run out or return 503 at busy times. The app retries and then says so.
 
-## Roadmap
+## Final QA notes
 
-- Re-run the 20-sample evaluation after the Dec 27 extraction changes.
-- Devanagari digits and Hindi feature contradictions.
-- Broader hedge and negation coverage, driven by real failure cases.
-- Client approval flow and version history (optional future additions).
+- `eval/regression_samples.json` captures the adversarial cases for conditional wording, undecided budgets, questions, subject-scoped contradictions, Devanagari budget digits, impossible dates and product-versus-business context. The regression checks are deterministic and are included in `npm run eval`; the recorded 98.8% model score predates these latest fixes and must not be presented as a post-fix result until the model evaluation is rerun.
+- Self-hosted Inter and Inter Display font files are included under `public/fonts`.
+- Dependency audit findings (Next.js/PostCSS and Zod) are recorded for post-submission review. Avoid major dependency upgrades immediately before submission; review the advisories and plan a separate tested upgrade window.
 
 ## Changes from the Round 1 plan
 

@@ -14,6 +14,12 @@ const { samples } = JSON.parse(readFileSync("eval/samples.json", "utf8")) as {
   samples: { id: string; text: string; projectType?: ProjectTypeT; contradictions?: number; expected: { confirmed: string[] } }[];
 };
 const rulesOnly = (text: string, type: ProjectTypeT = "website") => analyze(text, type, withRules(async () => []));
+const regressions = JSON.parse(readFileSync("eval/regression_samples.json", "utf8")) as {
+  contradictions: { id: string; text: string; expected: number }[];
+  unclear: { id: string; text: string; category: "deliverable" | "budget" | "online_ordering"; quote: string }[];
+  invalidDates: { id: string; text: string; quote: string; exact: boolean }[];
+  businessContext: { id: string; text: string; quote: string; expectedConfirmed: boolean }[];
+};
 const confirmed = (items: ReviewItem[]) => items.filter((i) => i.status === "confirmed").map((i) => i.category);
 const byId = (id: string) => samples.find((s) => s.id === id)!;
 
@@ -41,6 +47,9 @@ describe("product versus business", () => {
   const run = (text: string, quote: string) => buildAnalysis(text, "website", [{ category: "business_context", label: "b", quote, status: "confirmed", exact: false, negated: false, reason: "" }]);
   it("S8: does not treat a product category as business context", () => {
     expect(confirmed(run(byId("S8").text, "E-commerce site for sneakers").items)).not.toContain("business_context");
+  });
+  it("does not infer a business from a requested product category", () => {
+    expect(confirmed(run("I need an e-commerce site for sneakers", "I need an e-commerce site for sneakers").items)).not.toContain("business_context");
   });
   it.each(["Website for my sneaker store", "Website for a dental clinic"])("keeps %s", (t) => expect(confirmed(run(t, t).items)).toContain("business_context"));
 });
@@ -143,5 +152,27 @@ describe("regression fixes (verify, rules, schema, contradictions)", () => {
     expect(detectContradictions(["Launch on 1 April.", "Actually, launch on 10 April.", "Sorry, launch on 20 April."])).toHaveLength(0);
     expect(detectContradictions(["Budget is 40k.", "We need 5 pages.", "Our budget is 90k."]).map((c) => c.kind)).toEqual(["budget"]);
     expect(detectContradictions(["Colours should be blue and white.", "Blue colour for buttons."])).toHaveLength(0);
+  });
+});
+
+
+describe("adversarial final regressions", () => {
+  it.each(regressions.unclear)("$id remains Unclear", ({ text, category, quote }) => {
+    const result = buildAnalysis(text, "website", [{ category, label: category, quote, status: "confirmed", exact: false, negated: false, reason: "" }]);
+    expect(result.items.find((i) => i.quote)?.status).toBe("unclear");
+  });
+
+  it.each(regressions.contradictions)("$id has expected conflict count", ({ text, expected }) => {
+    expect(detectContradictions([text])).toHaveLength(expected);
+  });
+
+  it.each(regressions.invalidDates)("$id is not accepted as an exact date", ({ text, quote, exact }) => {
+    const result = buildAnalysis(text, "website", [{ category: "launch_date", label: "Launch date", quote, status: "confirmed", exact: true, negated: false, reason: "" }]);
+    expect(result.items.find((i) => i.quote)?.exact).toBe(exact);
+  });
+
+  it.each(regressions.businessContext)("$id does not infer a business from product category", ({ text, quote, expectedConfirmed }) => {
+    const result = buildAnalysis(text, "website", [{ category: "business_context", label: "Business context", quote, status: "confirmed", exact: false, negated: false, reason: "" }]);
+    expect(confirmed(result.items).includes("business_context")).toBe(expectedConfirmed);
   });
 });

@@ -4,7 +4,7 @@ import type { Category } from "./schema";
 /** Hedges that make ANY statement Unclear. */
 const UNIVERSAL: string[] = [
   "maybe", "perhaps", "might", "possibly", "probably", "not sure", "unsure", "i think", "i guess",
-  "if possible", "if needed", "if we", "if you", "depending", "depends", "unless", "tbd", "to be decided",
+  "if possible", "if needed", "if we", "if you", "if funding", "if the funding", "subject to funding", "depending", "depends", "unless", "tbd", "to be decided", "no one has decided", "nobody has decided",
   "or something", "something like", "kind of", "sort of", "preferably", "ideally", "not decided", "undecided",
   "no idea", "we may", "may need", "may want", "haven't decided", "have not decided", "not certain", "तय नहीं", "whenever", "either",
   // casual / Gen Z hedges and vagueness (demote-only; intensifiers like ngl, tbh, icl, fr, highkey are NOT hedges)
@@ -74,7 +74,7 @@ export function hedgeFlags(original: string, start: number, end: number, categor
   const flags: string[] = [];
   // "Should we add online ordering?" asks, it does not decide. Polite build requests stay unaffected.
   const asks = original.slice(Math.max(start, end - 1)).match(/[.!?\n।]/)?.[0] === "?";
-  if (asks && (category === "online_ordering" || category === "payment") && /^\s*(should|do we|would|is it|shall)\b/.test(win)) flags.push("question");
+  if (asks && (category === "online_ordering" || category === "payment") && /^\s*(should|do we|would|is it|shall|why not)\b/.test(win)) flags.push("question");
   for (const t of UNIVERSAL) if (hasTerm(win, t)) flags.push(t);
   for (const t of BY_CATEGORY[category] ?? []) if (hasTerm(win, t)) flags.push(t);
   // "kuch" / "कुछ" = some/something. Not vague in "sab kuch" (everything), "bahut kuch" (a lot) or "kuch nahi" (nothing).

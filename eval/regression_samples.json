@@ -1,0 +1,23 @@
+{
+  "contradictions": [
+    { "id": "R1-modern-site-vintage-business", "text": "We want a modern website. We sell vintage furniture.", "expected": 0, "reason": "Business product era is not a website design preference." },
+    { "id": "R2-red-header-black-text", "text": "Use a red header with black text.", "expected": 0, "reason": "Different colours apply to different page elements." },
+    { "id": "R3-separate-phases", "text": "We need 3 pages in phase one and 10 pages in phase two.", "expected": 0, "reason": "Page counts belong to different phases." },
+    { "id": "R4-budget-and-advance", "text": "Budget is 40k. We pay 20k advance.", "expected": 0, "reason": "Project budget and advance payment are different financial concepts." },
+    { "id": "R5-overlapping-page-range", "text": "We need a 5 page site. Let's keep it to 5-6 pages.", "expected": 0, "reason": "The stated page-count range includes five pages." },
+    { "id": "R6-hindi-devanagari-budget", "text": "बजट २० हजार है। बजट ९० हजार है।", "expected": 1, "reason": "Devanagari numeric budgets should be compared." },
+    { "id": "R12-same-element-colour-conflict", "text": "Colours: red header. Use a blue header.", "expected": 1, "reason": "Opposite colours on the same page element should conflict." },
+    { "id": "R13-budget-range-overlap", "text": "Budget is 40k-50k. Budget is 45k.", "expected": 0, "reason": "A stated amount inside the accepted budget range is not a conflict." }
+  ],
+  "unclear": [
+    { "id": "R7-conditional-funding", "text": "We need a website if funding comes through.", "category": "deliverable", "quote": "We need a website if funding comes through" },
+    { "id": "R8-undecided-budget", "text": "No one has decided the budget.", "category": "budget", "quote": "No one has decided the budget" },
+    { "id": "R9-question-online-ordering", "text": "Why not add online ordering?", "category": "online_ordering", "quote": "Why not add online ordering?" }
+  ],
+  "invalidDates": [
+    { "id": "R10-impossible-date", "text": "Launch on 31 February", "quote": "31 February", "exact": false }
+  ],
+  "businessContext": [
+    { "id": "R11-product-is-not-business", "text": "I need an e-commerce site for sneakers", "quote": "I need an e-commerce site for sneakers", "expectedConfirmed": false }
+  ]
+}
