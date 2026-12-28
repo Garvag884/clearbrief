@@ -13,6 +13,9 @@ export function ReadinessBadge({ state }: { state: ReturnType<typeof readiness> 
   return (
     <div role="status" className={`rounded-[24px] border px-5 py-4 ${tone[0]}`}>
       <p className={`${HEADING} ${tone[1]}`}>{state.label}</p>
+      <p className="mt-1 text-xs font-medium text-neutral-100">
+        {state.requiredConfirmed} of {state.requiredTotal} key requirement areas confirmed.
+      </p>
       <p className="mt-1 text-xs text-neutral-300">
         {!state.ready
           ? "A Blocking topic counts as a gap while it is Missing or only Unclear."

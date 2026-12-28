@@ -46,7 +46,7 @@ async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
 
 async function main() {
   if (!process.env.GEMINI_API_KEY && !process.env.ANTHROPIC_API_KEY) { console.error("No API key set (GEMINI_API_KEY or ANTHROPIC_API_KEY). No results produced."); process.exit(1); }
-  let total = 0, correct = 0, falseConfirmed = 0, blockingExpected = 0, blockingFound = 0, parseFail = 0, rejectedTotal = 0;
+  let total = 0, correct = 0, falseConfirmed = 0, falseUnclear = 0, correctConfirmed = 0, correctUnclear = 0, blockingExpected = 0, blockingFound = 0, parseFail = 0, rejectedTotal = 0;
   const rows: unknown[] = [];
   const failures: string[] = [];
   const regressionSet = JSON.parse(readFileSync("eval/regression_samples.json", "utf8")) as {
@@ -70,10 +70,14 @@ async function main() {
       for (const cat of type === "logo_branding" ? logoUniverse : universe) {
         const exp = expectedStatus(s, cat), got = actualStatus(a.items, cat);
         total++;
-        if (exp === got) correct++;
-        else {
+        if (exp === got) {
+          correct++;
+          if (exp === "confirmed") correctConfirmed++;
+          else if (exp === "unclear") correctUnclear++;
+        } else {
           diffs.push(`${cat}: expected ${exp}, got ${got}`);
           if (got === "confirmed") falseConfirmed++;
+          else if (got === "unclear") falseUnclear++;
         }
         if (exp === "missing" && ["launch_date", "launch_date_exact", "deliverable", "online_ordering"].includes(cat)) {
           blockingExpected++;
@@ -109,7 +113,12 @@ async function main() {
   }
   const summary = {
     scored: samples.length - parseFail, model: (process.env.LLM_PROVIDER === "anthropic" ? process.env.ANTHROPIC_MODEL : process.env.GEMINI_MODEL) || "default", samples: samples.length,
-    categoryAccuracy: +(correct / total).toFixed(3), falseConfirmed, blockingGapRecall: blockingExpected ? +(blockingFound / blockingExpected).toFixed(3) : null,
+    categoryAccuracy: +(correct / total).toFixed(3),
+    correctConfirmed,
+    correctUnclear,
+    falseConfirmed,
+    falseUnclear,
+    blockingGapRecall: blockingExpected ? +(blockingFound / blockingExpected).toFixed(3) : null,
     pipelineErrors: parseFail, quotesRejected: rejectedTotal,
     regressionChecks: regressionRows.length,
     regressionFailures: regressionRows.filter((r) => !r.passed).length,

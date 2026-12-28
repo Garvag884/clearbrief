@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { buildBrief, buildChecklist, buildQuestions, type ChecklistRow } from "@/lib/outputs";
+import { buildBrief, buildChecklist, buildQuestions, formatQuestionsMessage, type ChecklistRow } from "@/lib/outputs";
 import { DEMO_SAMPLES, demoSampleFor, pickSample } from "@/lib/demo";
 import { computeGaps } from "@/lib/analyze";
 import { detectContradictions, isConflicted, spanKey, type Contradiction } from "@/lib/contradictions";
@@ -957,7 +957,7 @@ export default function ReviewApp() {
                     </div>
                     <button
                       className="rounded-full bg-[#C9F269] px-4 py-1.5 text-xs font-semibold text-[#0A0A0A] transition hover:bg-[#d8fa88]"
-                      onClick={() => copy("q", questions.map((q, i) => `${i + 1}. ${q.text}`).join("\n"))}
+                      onClick={() => copy("q", formatQuestionsMessage(questions))}
                     >
                       {copied === "q" ? "Copied" : "Copy all"}
                     </button>

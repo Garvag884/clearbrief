@@ -113,3 +113,10 @@ export function buildQuestions(items: ReviewItem[], projectType: ProjectTypeT = 
   const rank = { Blocking: 0, Important: 1, Conditional: 2 } as const;
   return out.sort((a, b) => rank[a.priority] - rank[b.priority]);
 }
+
+export const QUESTIONS_INTRO =
+  "Hi! Thanks for sharing the project details. Before I prepare a quote, could you please clarify a few things?";
+
+export function formatQuestionsMessage(questions: Question[]): string {
+  return `${QUESTIONS_INTRO}\n\n${questions.map((q, i) => `${i + 1}. ${q.text}`).join("\n")}`;
+}

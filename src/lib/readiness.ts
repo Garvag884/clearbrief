@@ -24,10 +24,15 @@ export function readiness(items: ReviewItem[], unresolved: number, projectType: 
     const found = items.filter((i) => i.category === e.category && i.status !== "missing");
     if (found.length && !found.some((i) => i.status === "confirmed")) outstanding.push(e.label);
   }
+  const tracked = checklistFor(projectType).filter((e) => e.priority === "Blocking" || e.priority === "Important").map((e) => e.category);
+  if (items.some((i) => i.category === "online_ordering" && i.status === "confirmed" && !i.negated) && !tracked.includes("payment")) tracked.push("payment");
+  const requiredTotal = tracked.length;
+  const requiredConfirmed = tracked.filter((category) => items.some((i) => i.category === category && i.status === "confirmed")).length;
+
   const label = !ready
     ? `Not ready to quote — ${parts.join(", ")}`
     : outstanding.length
       ? "Ready for preliminary estimate"
       : "Ready for final quote";
-  return { ready, final: ready && outstanding.length === 0, blocking, contradictions: unresolved, outstanding, label };
+  return { ready, final: ready && outstanding.length === 0, blocking, contradictions: unresolved, outstanding, requiredConfirmed, requiredTotal, label };
 }

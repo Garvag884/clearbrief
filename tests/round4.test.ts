@@ -4,8 +4,9 @@ import { analyze, buildAnalysis } from "@/lib/analyze";
 import { detectContradictions } from "@/lib/contradictions";
 import { extractCandidates } from "@/lib/llm";
 import { applyReply } from "@/lib/merge";
-import { buildChecklist, buildQuestions } from "@/lib/outputs";
+import { buildChecklist, buildQuestions, formatQuestionsMessage, QUESTIONS_INTRO } from "@/lib/outputs";
 import { buildPrintHtml } from "@/lib/pdf";
+import { readiness } from "@/lib/readiness";
 import { withRules } from "@/lib/rules";
 import { verifyQuote } from "@/lib/verify";
 import { AnalysisResponse, SAVED_REVIEW_VERSION, SavedReview, type ProjectTypeT, type ReviewItem } from "@/lib/schema";
@@ -174,5 +175,32 @@ describe("adversarial final regressions", () => {
   it.each(regressions.businessContext)("$id does not infer a business from product category", ({ text, quote, expectedConfirmed }) => {
     const result = buildAnalysis(text, "website", [{ category: "business_context", label: "Business context", quote, status: "confirmed", exact: false, negated: false, reason: "" }]);
     expect(confirmed(result.items).includes("business_context")).toBe(expectedConfirmed);
+  });
+});
+
+describe("completeness indicator and Copy All formatting", () => {
+  it("counts confirmed Blocking/Important requirement areas accurately", () => {
+    const empty = buildAnalysis("hello there", "website", [], false);
+    const r0 = readiness(empty.items, 0, "website");
+    expect(r0.requiredConfirmed).toBe(0);
+    expect(r0.requiredTotal).toBeGreaterThan(0);
+
+    const ordered = buildAnalysis("Need a website. We need online ordering.", "website", [
+      { category: "deliverable", label: "Website", quote: "Need a website", status: "confirmed", exact: false, negated: false, reason: "" },
+      { category: "online_ordering", label: "Online ordering", quote: "online ordering", status: "confirmed", exact: false, negated: false, reason: "" },
+    ]);
+    const r1 = readiness(ordered.items, 0, "website");
+    expect(r1.requiredConfirmed).toBe(2);
+    expect(r1.requiredTotal).toBe(r0.requiredTotal + 1); // adds payment when ordering is confirmed
+  });
+
+  it("formats Copy All message with greeting, numbering, and every question", () => {
+    const qs = [
+      { id: "q1", text: "What exact date do you need?", priority: "Blocking" as const },
+      { id: "q2", text: "What is your budget range?", priority: "Important" as const },
+    ];
+    const msg = formatQuestionsMessage(qs);
+    expect(msg.startsWith(QUESTIONS_INTRO)).toBe(true);
+    expect(msg).toContain("\n\n1. What exact date do you need?\n2. What is your budget range?");
   });
 });
