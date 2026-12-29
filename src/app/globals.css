@@ -38,3 +38,10 @@
 
 :focus-visible { outline: 2px solid #c9f269; outline-offset: 2px; }
 progress { accent-color: #c9f269; }
+
+/* Pixel-art start screen (VT323, OFL: public/fonts/vt323/OFL.txt). size-adjust keeps it as large as Inter. */
+@font-face { font-family: "VT323"; font-display: swap; size-adjust: 125%; src: url("/fonts/vt323/vt323-latin-400-normal.woff2") format("woff2"); }
+.pixel, .pixel * { font-family: "VT323", var(--font-inter), monospace; border-radius: 0 !important; }
+/* stepped "8-bit" edges: hard offset shadow, no blur */
+.pixel #input button, .pixel #input select, .pixel header a, .pixel header button { box-shadow: 4px 4px 0 #000, inset 0 0 0 2px rgb(255 255 255 / 0.12); }
+.pixel #input div:has(> textarea) { border: 3px solid #3a3a3a; box-shadow: 8px 8px 0 #000; }

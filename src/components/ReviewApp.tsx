@@ -367,7 +367,7 @@ export default function ReviewApp() {
   const chips = [["Bakery website", 0], ["Gym website", 1], ["Cafe bookings", 2], ["Logo design", 5]] as const;
 
   return (
-    <div className="min-h-screen bg-[#0A0A0A] text-[#F5F5F5]">
+    <div className={`min-h-screen bg-[#0A0A0A] text-[#F5F5F5]${home ? " pixel" : ""}`}>
       <div className="mx-auto max-w-[1380px] px-4 py-5 sm:px-6 lg:px-8">
         {/* Top pill navbar */}
         <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
@@ -480,7 +480,7 @@ export default function ReviewApp() {
               <div className={home ? "flex flex-col items-center gap-4 text-center" : "flex flex-wrap items-end justify-between gap-4"}>
                 <div>
                   <h1 className={home ? "bg-gradient-to-r from-[#C9F269] via-[#F5F5F5] to-[#E89D4A] bg-clip-text pb-1 text-3xl font-medium text-transparent sm:text-5xl" : "font-display text-4xl font-extrabold uppercase tracking-wide text-white sm:text-5xl"}>
-                    {home ? "What did your client ask for?" : "ClearBrief"}
+                    {home ? "What did your client ask for?" : <button type="button" onClick={reset} title="Back to start page" className="uppercase transition hover:text-[#C9F269]">ClearBrief</button>}
                   </h1>
                   <p className="mt-1 text-sm text-neutral-400">
                     Paste the message here. We’ll separate what your client said from what still needs a conversation. Every <span className="text-[#C9F269]">Confirmed</span> item is backed by an exact quote.
@@ -700,7 +700,7 @@ export default function ReviewApp() {
                         const max = Math.max(confirmedList.length, unclearList.length, missingList.length, 1);
                         const hPct = Math.max(28, Math.round((bar.count / max) * 100));
                         return (
-                          <div key={bar.label} className="flex flex-1 flex-col items-center gap-1.5">
+                          <div key={bar.label} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
                             <div
                               className={`flex w-full items-center justify-center rounded-full text-xs font-bold ${bar.cls}`}
                               style={{ height: `${hPct}%` }}
