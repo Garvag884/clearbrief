@@ -18,10 +18,10 @@ export function ReadinessBadge({ state }: { state: ReturnType<typeof readiness> 
       </p>
       <p className="mt-1 text-xs text-neutral-300">
         {!state.ready
-          ? "A Blocking topic counts as a gap while it is Missing or only Unclear."
+          ? "A key detail is still open. It’s worth asking about this before you agree on a price or deadline."
           : state.final
-            ? "No Blocking or Important gaps and no open contradictions. A person should still review the scope."
-            : "No Blocking gaps or open contradictions. Treat any figure as an estimate until the details below are settled."}
+            ? "The main details are in place. Give the brief one last read before sending a quote."
+            : "You can prepare an estimate, but keep the open details in view until your client confirms them."}
       </p>
       {!state.ready && <a href="#questions" className="mt-1 inline-block text-xs underline">See the questions to ask</a>}
       {state.outstanding.length > 0 && <p className="mt-1 break-words text-xs text-neutral-300">Important details outstanding: {state.outstanding.join(", ")}.</p>}
@@ -64,7 +64,7 @@ export function NearMisses({ list }: { list: NearMiss[] }) {
           <p className="font-semibold text-[#F4B870]">⚠ Quote not exact — check original wording</p>
           <p className="mt-1">AI proposed ({n.label}): “{n.proposed}”</p>
           <p>{where(n.source ?? 0)} actually says: “{n.closest}”</p>
-          <p className="mt-1 text-neutral-500">Not counted as evidence.</p>
+          <p className="mt-1 text-neutral-500">This wording is not used as proof.</p>
         </div>
       ))}
     </div>
@@ -90,13 +90,13 @@ export function ReplyPanel(props: {
   const over = value.length > MAX_INPUT_CHARS;
   return (
     <section id="reply" className={`${CARD} scroll-mt-6 border-white/10`}>
-      <label htmlFor="reply-text" className={`${HEADING} text-white`}>Paste client reply</label>
+      <label htmlFor="reply-text" className={`${HEADING} text-white`}>What did your client say back?</label>
       <p className="mb-3 text-xs text-neutral-400">
-        Open items become Confirmed only with an exact, unhedged quote from the reply.{props.count > 0 && ` ${props.count} applied so far.`}
+        Add their reply here. An open item moves to Confirmed only when the reply states it clearly and directly.{props.count > 0 && ` ${props.count} applied so far.`}
       </p>
       <textarea
         id="reply-text" rows={3} value={value} disabled={loading} onChange={(e) => props.onChange(e.target.value)}
-        placeholder="Paste the client's answer here…"
+        placeholder="Paste your client’s reply…"
         className="w-full resize-y rounded-2xl border border-white/10 bg-[#111111] p-4 text-sm text-neutral-100 outline-none focus:border-[#C9F269]/70"
       />
       {over && <p className="mt-1 text-xs text-[#FF9E9E]">{value.length}/{MAX_INPUT_CHARS} characters. Shorten the reply to continue.</p>}
@@ -130,9 +130,9 @@ export function ReplyPanel(props: {
 }
 
 const STEPS = [
-  { n: "01", title: "Paste the message", detail: "Email, WhatsApp, or DM — English, Hinglish, Hindi, or Gen Z." },
-  { n: "02", title: "Check the evidence", detail: "AI extracts; code checks exact quotes, hedges, and conflicts." },
-  { n: "03", title: "Send the questions", detail: "Copy polite questions, a draft brief, or a printable PDF." },
+  { n: "01", title: "Paste the message", detail: "Use the message they actually sent — email, WhatsApp, DM, and more." },
+  { n: "02", title: "Check the evidence", detail: "ClearBrief checks the wording before it calls anything agreed." },
+  { n: "03", title: "Send the questions", detail: "Take the questions back to your client, then shape the brief." },
 ];
 
 export function EmptyPreview() {
@@ -166,10 +166,10 @@ export function EmptyPreview() {
               Preview
             </span>
             <h2 className="font-display text-lg font-bold uppercase tracking-wide text-white">
-              How one vague message gets sorted
+              A quick look at what’s settled
             </h2>
           </div>
-          <span className="text-xs text-neutral-500">Before clicking anything</span>
+          <span className="text-xs text-neutral-500">Example only</span>
         </div>
 
         <div className="grid gap-4 lg:grid-cols-12">
@@ -177,7 +177,7 @@ export function EmptyPreview() {
           <div className="flex flex-col justify-between rounded-2xl border border-white/10 bg-[#121212] p-4 lg:col-span-5">
             <div>
               <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
-                Sample client message
+                A message from a client
               </p>
               <p className="text-sm leading-relaxed text-neutral-200">
                 “Hi,{" "}

@@ -483,7 +483,7 @@ export default function ReviewApp() {
                     {home ? "What did your client ask for?" : "ClearBrief"}
                   </h1>
                   <p className="mt-1 text-sm text-neutral-400">
-                    Paste one client request. Every <span className="text-[#C9F269]">Confirmed</span> item is backed by an exact quote.
+                    Paste the message here. We’ll separate what your client said from what still needs a conversation. Every <span className="text-[#C9F269]">Confirmed</span> item is backed by an exact quote.
                   </p>
                 </div>
 
@@ -527,7 +527,7 @@ export default function ReviewApp() {
                   }}
                   rows={home ? 3 : 5}
                   className={`w-full resize-y leading-relaxed text-neutral-100 placeholder:text-neutral-500 outline-none disabled:cursor-not-allowed disabled:opacity-60 ${home ? "bg-transparent px-2 py-1 text-base" : "rounded-2xl border border-white/10 bg-[#111111] p-4 text-sm transition focus:border-[#C9F269]/70"}`}
-                  placeholder="Paste the client's vague message here (email, WhatsApp, or DM)…"
+                  placeholder="Paste the message your client sent — an email, WhatsApp message, or DM…"
                 />
                 {(text.length > MAX_INPUT_CHARS || (text.length > 0 && text.trim().length < 3)) && (
                   <p className="mt-2 text-xs text-[#FF9E9E]">
@@ -545,7 +545,7 @@ export default function ReviewApp() {
                     onClick={() => run(false)}
                     className="rounded-full bg-[#C9F269] px-6 py-2.5 text-sm font-semibold text-[#0A0A0A] transition hover:bg-[#d8fa88] disabled:opacity-40"
                   >
-                    {loading ? "Analysing…" : "Analyse request"}
+                    {loading ? "Taking a look…" : "Review message"}
                   </button>
                   {!home && (
                   <button
