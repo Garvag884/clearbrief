@@ -18,9 +18,9 @@ export function buildPrintHtml(o: { items: ReviewItem[]; rows: ChecklistRow[]; q
 @page{margin:16mm}
 body{font:11pt/1.5 -apple-system,"Segoe UI",Arial,sans-serif;color:#111;background:#fff;max-width:720px;margin:0 auto;padding:24px;overflow-wrap:anywhere}
 h1{font-size:20pt;margin:0}h2{font-size:13pt;margin:20px 0 6px;border-bottom:1px solid #ccc;break-after:avoid}
-li{margin:4px 0;break-inside:avoid}ul.check{list-style:none;padding-left:0}h1,h2{font-family:Georgia,"Times New Roman",serif}h2{margin-top:22px}p,li,div{overflow-wrap:anywhere;word-break:break-word}q{color:#444}small{color:#555}
+li{margin:4px 0;break-inside:avoid;page-break-inside:avoid}ul,ol{padding-left:22px}h1,h2{break-inside:avoid;page-break-inside:avoid}h2{break-after:avoid-page;page-break-after:avoid}p{orphans:3;widows:3}ul.check{list-style:none;padding-left:0}h1,h2{font-family:Georgia,"Times New Roman",serif}h2{margin-top:22px}p,li,div{overflow-wrap:anywhere;word-break:break-word}q{color:#444}small{color:#555}
 button{font:inherit;padding:8px 16px;margin-bottom:16px}
-@media print{body{padding:0;max-width:none}button{display:none}}
+@media print{body{padding:0;max-width:none;font-size:10pt;line-height:1.38}h2{margin:15px 0 5px}li{margin:2px 0}ul.check{padding-left:0}ul.check li{padding:2px 0;border-bottom:1px solid #eee}button{display:none}}
 </style></head><body>
 <button onclick="window.print()">Print or save as PDF</button>
 <h1>ClearBrief project brief</h1>
