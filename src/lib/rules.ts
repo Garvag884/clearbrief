@@ -18,11 +18,22 @@ const RULES: Array<[Category, string, RegExp]> = [
 ];
 const DECLINED = /\b(?:no|not|don'?t|do not|never|without)\b|nahi|नहीं/i;
 
+// A hedged payment mention the model drops would otherwise vanish when online ordering is declined.
+const PAYMENT = /\b(?:upi|razorpay|paytm|(?:online|card) payments?)\b/i;
+const HEDGED = /\b(?:maybe|might|may|possibly|perhaps|later|shayad)\b|शायद/i;
+
 export function ruleCandidates(text: string): CandidateT[] {
   const out: CandidateT[] = [];
   for (const m of text.matchAll(/[^.!?\n।]+[.!?।]?/g)) {
     const sentence = m[0].trim();
     if (sentence.endsWith("?")) continue;
+    const pay = sentence.match(PAYMENT);
+    if (pay && HEDGED.test(sentence) && !out.some((c) => c.category === "payment")) {
+      const before = sentence.slice(0, pay.index).split(/[,;]|\bbut\b/i).pop() ?? "";
+      if (!DECLINED.test(before)) {
+        out.push({ category: "payment", label: "Payment method", quote: sentence.replace(/[.!।]+$/, ""), status: "unclear", exact: false, negated: false, reason: "Payment is mentioned, but not settled." });
+      }
+    }
     for (const [category, label, re] of RULES) {
       const hit = sentence.replace(/’/g, "'").match(re);
       if (!hit || out.some((c) => c.category === category)) continue;
@@ -38,6 +49,7 @@ export function ruleCandidates(text: string): CandidateT[] {
 export const withRules = (extract: Extractor): Extractor => async (text, projectType) => {
   const model = await extract(text, projectType);
   const confirmed = new Set(model.filter((c) => c.status === "confirmed").map((c) => c.category));
-  const backstop = ruleCandidates(text).filter((c) => !confirmed.has(c.category));
+  const modelPayment = model.some((c) => c.category === "payment");
+  const backstop = ruleCandidates(text).filter((c) => !confirmed.has(c.category) && !(c.category === "payment" && modelPayment));
   return [...backstop, ...model];
 };

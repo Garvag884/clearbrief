@@ -191,7 +191,8 @@ Results are in `eval/FAILURE_LOG.md`. Earlier runs are kept in `eval/FAILURE_LOG
 - **Round 2 Run 1 (Dec 20, 10 samples):** accuracy 0.88, 1 false-Confirmed, blocking recall 0.917, 1 pipeline error (invalid model output).
 - **Round 2 final (Dec 22, 9 of 10 scored):** accuracy 0.972, blocking-gap recall 1, quotes rejected 0.
 - **Round 3 Run 1 (Dec 27, 20 of 20 scored):** accuracy 0.942, 1 false-Confirmed (S8 `business_context`), blocking-gap recall 1.0, 0 pipeline errors, 0 quotes rejected.
-- **Latest recorded real-model run (Dec 28, 20 of 20 scored):** accuracy **0.988 (98.8%)**, **0 false-Confirmed**, **blocking-gap recall 1.0 (100%)**, **0 pipeline errors**, **0 quotes rejected**. The 99.6% figure in older copies of this README was stale and has been corrected.
+- **Round 3 Run 3 (Dec 28, 20 of 20 scored):** accuracy 0.988, 0 false-Confirmed, 0 false-Unclear, blocking-gap recall 1.0.
+- **Latest recorded real-model run (Dec 29, 20 of 20 scored):** accuracy **0.975 (97.5%)**, **0 false-Confirmed**, **2 false-Unclear** (S1, S7), **blocking-gap recall 1.0 (100%)**, **0 pipeline errors**, **0 quotes rejected**. S13 (missed deliverable and budget) and S18 (dropped UPI mention) also mismatched. A deterministic payment backstop for the S18 case was added after this run and has not been re-measured with the model.
 
 Remaining mismatches in that latest run are listed in `eval/FAILURE_LOG.md`. This 20-sample score is a signal, not a benchmark: the examples were written and iterated on during development and are not an independent holdout. Have someone unfamiliar with the implementation write and label a small set of unseen client messages before treating the score as representative. `eval/regression_samples.json` contains adversarial edge cases; `npm run eval` checks those deterministic regressions as well as the model-labelled sample set. Release goal: zero false-Confirmed and zero deterministic regression failures; `npm run eval` exits with an error otherwise.
 
@@ -216,7 +217,7 @@ Remaining mismatches in that latest run are listed in `eval/FAILURE_LOG.md`. Thi
 
 ## Final QA notes
 
-- `eval/regression_samples.json` captures the adversarial cases for conditional wording, undecided budgets, questions, subject-scoped contradictions, Devanagari budget digits, impossible dates and product-versus-business context. The regression checks are deterministic and are included in `npm run eval`; the recorded 98.8% model score predates these latest fixes and must not be presented as a post-fix result until the model evaluation is rerun.
+- `eval/regression_samples.json` captures the adversarial cases for conditional wording, undecided budgets, questions, subject-scoped contradictions, Devanagari budget digits, impossible dates and product-versus-business context. The regression checks are deterministic and are included in `npm run eval`.
 - Self-hosted Inter and Inter Display font files are included under `public/fonts`.
 - Dependency audit findings (Next.js/PostCSS and Zod) are recorded for post-submission review. Avoid major dependency upgrades immediately before submission; review the advisories and plan a separate tested upgrade window.
 
