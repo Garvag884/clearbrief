@@ -45,3 +45,18 @@ progress { accent-color: #c9f269; }
 /* stepped "8-bit" edges: hard offset shadow, no blur */
 .pixel #input button, .pixel #input select, .pixel header a, .pixel header button { box-shadow: 4px 4px 0 #000, inset 0 0 0 2px rgb(255 255 255 / 0.12); }
 .pixel #input div:has(> textarea) { border: 3px solid #3a3a3a; box-shadow: 8px 8px 0 #000; }
+
+/* Boxes instead of ovals, on every screen */
+*, *::before, *::after { border-radius: 0 !important; }
+
+/* Readability: pixel font only where it is large (title and buttons); small text stays in Inter */
+.pixel header, .pixel header *, .pixel #input p, .pixel #input span, .pixel #input textarea { font-family: var(--font-inter), system-ui, sans-serif; }
+.pixel header a { font-family: "VT323", monospace; font-size: 1.1rem; }
+.pixel #input button, .pixel #input select, .pixel summary { font-size: 1.15rem; color: #f5f5f5; }
+.pixel #input button.bg-\[\#C9F269\] { color: #0a0a0a; }
+.pixel #input p, .pixel #input span { color: #d4d4d4; }
+.pixel #input span span, .pixel #input p span { color: inherit; }
+.pixel #input p span.text-\[\#C9F269\] { color: #c9f269; }
+.pixel #input p.text-\[11px\] { font-size: 13px; }
+.pixel #input textarea::placeholder { color: #a3a3a3; }
+.pixel #input button.bg-\[\#C9F269\]:disabled { opacity: 0.7; }
